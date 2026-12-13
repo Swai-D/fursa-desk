@@ -1,0 +1,15 @@
+{
+  "name": "fursa-desk",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "start": "npx serve public",
+    "test": "node --test tests/ui.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

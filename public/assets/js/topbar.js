@@ -8,12 +8,12 @@ document.getElementById('page-topbar').innerHTML = `
     </div>
     <button type="button" class="btn btn-sm px-3 font-size-16 header-item" id="vertical-menu-btn" aria-label="Toggle menu"><i class="fa fa-fw fa-bars"></i></button>
     <form class="app-search d-none d-sm-block" onsubmit="return false">
-      <div class="position-relative"><input type="search" class="form-control" placeholder="Search opportunities..." aria-label="Search opportunities"><button class="btn btn-primary" type="submit"><i class="bx bx-search-alt align-middle"></i></button></div>
+      <div class="position-relative"><input type="search" class="form-control" placeholder="Search: coming later" aria-label="Search opportunities (coming later)" disabled><button class="btn btn-primary" type="submit" aria-label="Search" disabled><i class="bx bx-search-alt align-middle"></i></button></div>
     </form>
   </div>
   <div class="d-flex align-items-center">
     <div class="dropdown d-inline-block">
-      <button type="button" class="btn header-item bg-light-subtle border-start border-end d-flex align-items-center" data-bs-toggle="dropdown">
+      <button type="button" class="btn header-item bg-light-subtle border-start border-end d-flex align-items-center" data-bs-toggle="dropdown" aria-label="Account menu">
         <span class="header-profile-user rounded-circle d-inline-flex align-items-center justify-content-center bg-primary-subtle text-primary fw-semibold">D</span>
         <span class="d-none d-xl-inline-block ms-2 fw-medium">Davy</span><i class="mdi mdi-chevron-down d-none d-xl-inline-block ms-1"></i>
       </button>

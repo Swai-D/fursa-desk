@@ -4,3 +4,8 @@
 - Same structure as brela-desk: static pages in `public/`, one script per app (`fursa.js`) that renders by `data-page`, shared topbar in `topbar.js`. No build step.
 - Reference assets with relative paths and exact file-name capitals (Railway runs on Linux).
 - Never commit `.env`, API keys or documents. Keep Apify and Anthropic keys server-side.
+- Run `npm test` before opening a pull request and say in the PR what you ran.
+- One phase per pull request. Wait for the founder to merge before starting the next one.
+- Claude never submits an application. The founder reviews and submits.
+- Never invent opportunity data. Sample data starts with "Sample:".
+- Third-party libraries live in `public/assets/libs/`. Do not commit `layouts.zip`.
