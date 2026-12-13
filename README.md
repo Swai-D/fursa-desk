@@ -5,7 +5,7 @@ Opportunity tracker for founders: find funding and competition opportunities on 
 **Stack (same as BRELA Desk):** Node.js + Express, PostgreSQL, the Dason (Bootstrap 5) template in `public/`. No build step.
 
 ## Status
-Static UI prototype (`public/`). It runs from sample data in your browser (localStorage). There is no backend, login, Instagram ingestion or Claude drafting yet.
+Static UI prototype (`public/`), with the look of BRELA Desk. It runs from sample data in your browser (localStorage). There is no backend, login, Instagram ingestion or Claude drafting yet.
 
 ## Run the prototype
 ```
@@ -25,9 +25,9 @@ The tests open every page at desktop and phone width and fail on console errors,
 ## Pages
 | Page | What it does now | Dason reference |
 |---|---|---|
-| Dashboard | Counts, donut by stage, upcoming deadlines, Inbox preview | index, ApexCharts |
-| Inbox | Add to pipeline or dismiss | |
-| Pipeline | Drag a card, or use its menu, to change stage | tasks-kanban |
+| Dashboard | Stat cards, pipeline bar, Needs attention, Inbox preview, New opportunity | BRELA Desk dashboard |
+| Inbox | Add to pipeline, or dismiss after a confirmation | |
+| Pipeline | Drag a card, or use its menu, to change stage; search and filter by deadline | BRELA Desk case board |
 | Opportunity | Checklist, stage, deadline, notes, file drop area (files are listed, not saved) | flatpickr, Dropzone |
 | Calendar | Month and list views of deadlines | apps-calendar, FullCalendar |
 | Documents, Settings | Placeholders | |
