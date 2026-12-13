@@ -1,0 +1,80 @@
+// Sign in, sessions that lock after 15 idle minutes, and the permission check.
+const crypto=require('crypto'),bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken');
+const {q,one,tx}=require('./db'),{fail,wrap}=require('./http'),{can}=require('./permissions'),SEC=require('./security'),audit=require('./audit');
+// secure cookies and HSTS unless this is clearly a local or test run
+const PROD=!['development','test'].includes(process.env.NODE_ENV);
+const SECRET=process.env.JWT_SECRET;
+const IDLE_MS=15*60*1000;
+const COOKIE='fursa_session';
+const cookieOptions={httpOnly:true,sameSite:'lax',secure:PROD,path:'/'};
+const DUMMY=bcrypt.hashSync('not-a-real-password',12);
+
+// Failed sign-ins are counted per address (8) and per account (40) over 10 minutes.
+const tries=new Map(),WINDOW=6e5;
+const counter=key=>{let t=tries.get(key);if(!t||Date.now()-t.at>WINDOW){t={n:0,at:Date.now()};tries.set(key,t)}return t};
+setInterval(()=>{for(const [k,t] of tries)if(Date.now()-t.at>WINDOW)tries.delete(k)},WINDOW).unref();
+
+// The signed-in person for this request, or null. Read from the database every time,
+// so deactivating someone or changing a role works at once.
+async function currentUser(req){
+ let token;try{token=jwt.verify(req.cookies[COOKIE],SECRET,{algorithms:['HS256']})}catch{return null}
+ const u=await one('SELECT u.id,u.name,u.email,u.role,u.must_change_password,s.id AS session_id,s.last_activity FROM users u JOIN auth_sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.id=$2 AND u.active',[token.id,token.jti]);
+ if(!u)return null;
+ if(Date.now()-new Date(u.last_activity).getTime()>=IDLE_MS){await q('DELETE FROM auth_sessions WHERE id=$1',[u.session_id]);return null}
+ return u;
+}
+const publicUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role,mustChangePassword:u.must_change_password});
+
+const signedIn=wrap(async(req,res,next)=>{
+ const u=await currentUser(req);
+ if(!u)return res.status(401).json({error:'Please sign in',code:'SESSION_EXPIRED'});
+ req.user=u;next();
+});
+const allow=perm=>(req,res,next)=>can(req.user,perm)?next():res.status(403).json({error:'Your role does not allow this'});
+
+function routes(app){
+ app.post('/api/login',wrap(async(req,res)=>{
+  // cleaned once, so the limit counter and the lookup always mean the same account
+  const email=String(req.body.email||'').replace(/\0/g,'').trim().toLowerCase().slice(0,200);
+  const byIp=counter('ip:'+req.ip),byAccount=counter('account:'+email);
+  if(byIp.n>=8||byAccount.n>=40)fail(429,'Too many attempts. Try again in 10 minutes.');
+  // counted before any waiting, so parallel requests cannot slip past the limit
+  byIp.n++;byAccount.n++;
+  const u=await one('SELECT * FROM users WHERE lower(email)=$1 AND active',[email]);
+  // same work whether or not the account exists, so timing does not reveal which emails are registered
+  const good=await bcrypt.compare(String(req.body.password||''),u?u.password_hash:DUMMY);
+  if(!u||!good)fail(401,'Wrong email or password');
+  // this attempt is given back, but earlier failures from this address still count
+  byIp.n--;tries.delete('account:'+email);
+  await q("DELETE FROM auth_sessions WHERE last_activity<now()-interval '1 day'");
+  const session=crypto.randomUUID();
+  await q('INSERT INTO auth_sessions(id,user_id) VALUES($1,$2)',[session,u.id]);
+  res.cookie(COOKIE,jwt.sign({id:u.id},SECRET,{jwtid:session,expiresIn:'7d'}),{...cookieOptions,maxAge:6048e5});
+  await audit(u,'sign_in','user',u.id);
+  res.json(publicUser(u));
+ }));
+}
+// Routes that need a session. Registered after the public ones.
+function sessionRoutes(app){
+ const end=async(req,res)=>{await q('DELETE FROM auth_sessions WHERE id=$1',[req.user.session_id]);res.clearCookie(COOKIE,cookieOptions);res.json({ok:true})};
+ app.post('/api/logout',wrap(end));
+ app.post('/api/session/lock',wrap(end));
+ app.post('/api/session/activity',wrap(async(req,res)=>{await q('UPDATE auth_sessions SET last_activity=now() WHERE id=$1',[req.user.session_id]);res.json({ok:true})}));
+ app.get('/api/me',(req,res)=>res.json(publicUser(req.user)));
+ app.post('/api/me/password',wrap(async(req,res)=>{
+  const next=String(req.body.password||''),row=await one('SELECT password_hash FROM users WHERE id=$1',[req.user.id]);
+  if(!await bcrypt.compare(String(req.body.currentPassword||''),row.password_hash))fail(400,'Current password is incorrect');
+  const problem=SEC.passwordProblem(next,req.user.email);if(problem)fail(400,problem);
+  if(await bcrypt.compare(next,row.password_hash))fail(400,'Choose a password different from the current one');
+  const hash=await bcrypt.hash(next,12);
+  await tx(async run=>{
+   await run('UPDATE users SET password_hash=$1,must_change_password=FALSE WHERE id=$2',[hash,req.user.id]);
+   await run('DELETE FROM auth_sessions WHERE user_id=$1 AND id<>$2',[req.user.id,req.user.session_id]); // signs out other devices
+   await audit(req.user,'password_change','user',req.user.id,{},run);
+  });
+  res.json({ok:true});
+ }));
+ // With a temporary password, nothing else works until it is replaced.
+ app.use('/api',(req,res,next)=>req.user.must_change_password?res.status(403).json({error:'Set a new password first',code:'PASSWORD_CHANGE_REQUIRED'}):next());
+}
+module.exports={routes,sessionRoutes,signedIn,allow,currentUser};

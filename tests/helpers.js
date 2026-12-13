@@ -1,0 +1,38 @@
+// Starts the real server against a throwaway database, which is wiped first.
+const {spawn}=require('node:child_process'),path=require('node:path'),{Client}=require('pg');
+const DB=process.env.TEST_DATABASE_URL;
+const OWNER={email:'owner@example.com',password:'Kilimanjaro-4821!'};
+
+async function sql(text,params){
+ const c=new Client({connectionString:DB});await c.connect();
+ try{return (await c.query(text,params)).rows}finally{await c.end()}
+}
+async function startServer(){
+ // a separate variable on purpose: DATABASE_URL is never touched by tests
+ if(!DB)throw new Error('Set TEST_DATABASE_URL to an empty PostgreSQL database. The tests delete everything in it.');
+ await sql('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+ const child=spawn(process.execPath,['server.js'],{cwd:path.join(__dirname,'..'),stdio:['ignore','pipe','pipe'],
+  env:{...process.env,DATABASE_URL:DB,JWT_SECRET:'test-secret-that-is-long-enough-000000',ADMIN_NAME:'Davy',ADMIN_EMAIL:OWNER.email,ADMIN_PASSWORD:OWNER.password,NODE_ENV:'test',PORT:'0'}});
+ let log='';
+ const port=await new Promise((resolve,reject)=>{
+  const read=d=>{log+=d;const m=log.match(/running on port (\d+)/);if(m)resolve(m[1])};
+  child.stdout.on('data',read);child.stderr.on('data',read);
+  child.on('exit',code=>reject(new Error(`Server stopped (${code}):\n${log}`)));
+  setTimeout(()=>reject(new Error('Server did not start:\n'+log)),20000).unref();
+ });
+ return {base:`http://127.0.0.1:${port}/`,stop:()=>child.kill(),log:()=>log};
+}
+// A small API client that keeps its own cookie, like one browser.
+function client(base){
+ let cookie='';
+ const call=async(method,url,body,headers={})=>{
+  const form=body instanceof FormData,raw=typeof body==='string';
+  const res=await fetch(base+url,{method,redirect:'manual',headers:{...(cookie?{cookie}:{}),...(body&&!form?{'content-type':'application/json'}:{}),...headers},body:body&&!form&&!raw?JSON.stringify(body):body});
+  const set=res.headers.get('set-cookie');if(set)cookie=set.split(';')[0];
+  const text=await res.text();let data=text;try{data=JSON.parse(text)}catch{}
+  return {status:res.status,data,headers:res.headers};
+ };
+ return {call,get:u=>call('GET',u),post:(u,b,h)=>call('POST',u,b,h),patch:(u,b)=>call('PATCH',u,b),del:u=>call('DELETE',u),
+  signIn:(email,password)=>call('POST','api/login',{email,password})};
+}
+module.exports={startServer,client,sql,OWNER};
