@@ -14,3 +14,6 @@
 .fc .fc-toolbar{flex-wrap:wrap;gap:8px}
 .fc .fc-toolbar-title{font-size:1.1rem}
 .fc .fc-list-event-title{text-align:left}
+/* the template paints chart text too light to read on a white card */
+#stage-chart .apexcharts-legend-text{color:#495057!important}
+#stage-chart .apexcharts-datalabels-group text{fill:#495057!important}
