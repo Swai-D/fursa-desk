@@ -113,7 +113,7 @@ const PAGES={dash,inbox,pipeline,opportunity:detail,calendar,
 function stageChart(){
  const el=$('#stage-chart');if(!el||!window.ApexCharts)return;
  const used=STAGES.filter(s=>S.items.some(i=>i.stage===s));
- new ApexCharts(el,{chart:{type:'donut',height:280,foreColor:color('body-color')},labels:used,series:used.map(s=>S.items.filter(i=>i.stage===s).length),colors:used.map(s=>color(TONE[s])),legend:{position:'bottom'},dataLabels:{enabled:false},plotOptions:{pie:{donut:{labels:{show:true,value:{color:color('body-color')},total:{show:true,label:'Total',color:color('body-color')}}}}}}).render();
+ new ApexCharts(el,{chart:{type:'donut',height:280,foreColor:'#495057'},labels:used,series:used.map(s=>S.items.filter(i=>i.stage===s).length),colors:used.map(s=>color(TONE[s])),legend:{position:'bottom'},dataLabels:{enabled:false},plotOptions:{pie:{donut:{labels:{show:true,value:{color:'#495057'},total:{show:true,label:'Total',color:'#495057'}}}}}}).render();
 }
 function bigCalendar(){
  const el=$('#calendar');if(!el||!window.FullCalendar)return;
