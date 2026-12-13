@@ -1,0 +1,13 @@
+/* Fursa Desk: small additions on top of Dason */
+.fd-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(260px,1fr);gap:16px;overflow-x:auto;padding-bottom:12px;align-items:start}
+.fd-col{background:var(--bs-light,#f3f3f9);border-radius:8px;padding:12px;min-height:220px}
+.fd-col h6{display:flex;justify-content:space-between;margin-bottom:12px}
+.fd-stack{min-height:160px}
+.fd-card{cursor:grab;margin-bottom:12px}
+.fd-card:active{cursor:grabbing}
+.fd-card a.t{color:inherit;font-weight:600}
+.gu-mirror{position:fixed!important;margin:0!important;z-index:9999!important;opacity:.85;list-style:none}
+.gu-transit{opacity:.35}
+.fd-ai{background:var(--bs-primary-bg-subtle,#e7eafc);border-radius:6px;padding:10px 12px}
+.fd-empty{color:#74788d;text-align:center;padding:28px 0}
+.fd-fit{font-weight:600}
