@@ -1,0 +1,79 @@
+const fs=require('fs'),path=require('path');
+const express=require('express'),cookieParser=require('cookie-parser'),rateLimit=require('express-rate-limit'),bcrypt=require('bcryptjs');
+
+const env=process.env;
+for(const name of ['DATABASE_URL','JWT_SECRET'])if(!env[name]){console.error(`Set ${name} in the environment (see .env.example).`);process.exit(1)}
+if(env.JWT_SECRET.length<32){console.error('JWT_SECRET must be at least 32 characters.');process.exit(1)}
+
+const {q,one,pool,migrate}=require('./db'),SEC=require('./security'),auth=require('./auth'),{wrap}=require('./http');
+
+const app=express();
+app.set('trust proxy',1);        // Railway runs the app behind one proxy
+app.disable('x-powered-by');
+app.use(SEC.headers);
+
+app.get('/health',wrap(async(req,res)=>{await q('SELECT 1');res.json({ok:true})}));
+
+// ---- API
+if(env.NODE_ENV!=='test')app.use('/api',rateLimit({windowMs:60000,max:600,standardHeaders:true,legacyHeaders:false,message:{error:'Too many requests. Wait a minute and try again.'}}));
+app.use('/api',SEC.sameOrigin,cookieParser());
+app.post('/api/login',express.json({limit:'10kb'}),(req,res,next)=>{req.body=req.body||{};next()});
+auth.routes(app);
+app.use('/api',auth.signedIn);   // everything below needs a session; bodies are only read after it
+app.use('/api',express.json({limit:'256kb'}),(req,res,next)=>{req.body=req.body||{};next()});
+auth.sessionRoutes(app);
+require('./routes/opportunities')(app);
+require('./routes/documents')(app);
+require('./routes/admin')(app);
+app.use('/api',(req,res)=>res.status(404).json({error:'No such API address'}));
+
+// ---- pages and static files
+// HTML is never cached and its CSS/JS links carry the build id, so a deploy can never pair new pages with old files.
+const PUB=path.join(__dirname,'public'),VER=String(env.RAILWAY_GIT_COMMIT_SHA||Date.now().toString(36)).slice(0,12);
+const stamp=html=>html.replace(/((?:href|src)=")(assets\/[^"?]+\.(?:css|js))(")/g,`$1$2?v=${VER}$3`);
+const OPEN_PAGES=['login','lock'];
+app.get('/version',(req,res)=>res.json({version:VER}));
+app.get(/^\/(?:([\w-]+)\.html)?$/,cookieParser(),wrap(async(req,res,next)=>{
+ const name=req.params[0]||'index',file=path.join(PUB,name+'.html');
+ if(!fs.existsSync(file))return next();
+ if(!OPEN_PAGES.includes(name)){
+  const user=await auth.currentUser(req);
+  if(!user||user.must_change_password)return res.redirect(302,'login.html');
+ }
+ res.set({'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}).send(stamp(fs.readFileSync(file,'utf8')));
+}));
+// only the assets folder is served as files, so a page cannot be fetched around the sign-in check
+app.use('/assets',express.static(path.join(PUB,'assets'),{cacheControl:false,index:false,setHeaders:(res,file)=>{
+ const versioned=res.req.query.v&&/\.(css|js)$/.test(file);
+ res.setHeader('Cache-Control',versioned?'public, max-age=31536000, immutable':/\.(css|js)$/.test(file)?'no-cache':'public, max-age=604800');
+}}));
+app.use((req,res)=>res.status(404).type('text/plain').send('Not found'));
+
+// ---- errors: clear message for the caller, details only in the server log
+app.use((err,req,res,next)=>{
+ if(res.headersSent)return next(err);
+ let status=err.status||err.statusCode||500,message=err.message;
+ if(err.code==='LIMIT_FILE_SIZE'){status=400;message='File is larger than 15 MB'}
+ else if(err.name==='MulterError'){status=400;message='Upload one file in the "file" field'}
+ else if(err.type==='entity.parse.failed')message='The request body is not valid JSON';
+ else if(err.type==='entity.too.large')message='The request is too large';
+ if(status>=500){console.error(err);message='The server could not complete the request. Try again.'}
+ res.status(status).json({error:message});
+});
+
+// The first owner is created from the environment, only while there are no users.
+async function firstOwner(){
+ if(await one('SELECT 1 FROM users LIMIT 1'))return;
+ const email=String(env.ADMIN_EMAIL||'').trim().toLowerCase(),password=env.ADMIN_PASSWORD;
+ if(!email||!password)throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD for the first sign-in.');
+ const problem=SEC.passwordProblem(password,email);
+ if(problem)throw new Error('ADMIN_PASSWORD: '+problem);
+ await q("INSERT INTO users(name,email,role,password_hash) VALUES($1,$2,'owner',$3)",[env.ADMIN_NAME||'Owner',email,await bcrypt.hash(password,12)]);
+}
+async function start(){
+ await migrate();
+ await firstOwner();
+ const server=app.listen(env.PORT||3000,()=>console.log('Fursa Desk running on port '+server.address().port));
+ process.on('SIGTERM',()=>server.close(()=>pool.end().then(()=>process.exit(0))));
+}
+start().catch(e=>{console.error('Fursa Desk could not start:',e.message);process.exit(1)});

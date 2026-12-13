@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign in | Fursa Desk</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="shortcut icon" href="assets/images/favicon.ico">
+<link href="assets/css/bootstrap.min.css" rel="stylesheet">
+<link href="assets/css/icons.min.css" rel="stylesheet">
+<link href="assets/css/app.min.css" rel="stylesheet">
+<link href="assets/css/fursa.css" rel="stylesheet">
+</head>
+<body class="fd-auth" data-page="login">
+<main class="d-flex align-items-center justify-content-center min-vh-100 p-3">
+<div class="card w-100" style="max-width:400px"><div class="card-body p-4">
+<div class="text-center mb-4"><img src="assets/images/logo-sm.svg" alt="" height="36"><h1 class="h4 mt-2">Fursa Desk</h1><p class="text-muted mb-0" id="intro">Sign in to see your opportunities</p></div>
+<form id="signin" novalidate>
+<label class="form-label" for="email">Email</label><input class="form-control mb-3" id="email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false">
+<label class="form-label" for="password">Password</label><input class="form-control mb-3" id="password" type="password" autocomplete="current-password">
+<button type="submit" class="btn btn-primary w-100">Sign in</button></form>
+<form id="change" novalidate hidden>
+<label class="form-label" for="current">Temporary password</label><input class="form-control mb-3" id="current" type="password" autocomplete="current-password">
+<label class="form-label" for="next">New password (10 characters or more)</label><input class="form-control mb-3" id="next" type="password" autocomplete="new-password">
+<button type="submit" class="btn btn-primary w-100">Set new password</button></form>
+<div class="text-danger mt-3" id="error" role="alert"></div>
+</div></div>
+</main>
+<script src="assets/js/signin.js"></script>
+</body>
+</html>

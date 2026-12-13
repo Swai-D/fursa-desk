@@ -1,29 +1,23 @@
-// Opens every page of the prototype in a real browser, at desktop and phone width.
+// Opens every page in a real browser, signed in, at desktop and phone width.
 const test=require('node:test'),assert=require('node:assert');
-const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright');
+const {startServer,OWNER}=require('./helpers');
 
-const PUB=path.join(__dirname,'..','public');
-const TYPES={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
 const PAGES=['index.html','inbox.html','pipeline.html','opportunity.html?id=2','calendar.html','docs.html','settings.html'];
 const SIZES={desktop:{width:1366,height:800},phone:{width:390,height:844}};
-let server,browser,base;
+let server,browser,base,signedIn;
 
 test.before(async()=>{
- server=http.createServer((req,res)=>{
-  // Exact, case-sensitive file names, as on Linux.
-  const file=path.join(PUB,decodeURIComponent(req.url.split('?')[0]));
-  if(!file.startsWith(PUB+path.sep)||!fs.existsSync(file)||fs.statSync(file).isDirectory()){res.writeHead(404);return res.end()}
-  res.writeHead(200,{'Content-Type':TYPES[path.extname(file)]||'application/octet-stream'});fs.createReadStream(file).pipe(res);
- });
- await new Promise(r=>server.listen(0,'127.0.0.1',r));
- base=`http://127.0.0.1:${server.address().port}/`;
+ server=await startServer();base=server.base;
  browser=await chromium.launch();
+ const ctx=await browser.newContext();
+ assert.ok((await ctx.request.post(base+'api/login',{data:OWNER})).ok());
+ signedIn=await ctx.storageState();await ctx.close();
 });
-test.after(async()=>{await browser?.close();server?.close()});
+test.after(async()=>{await browser?.close();server?.stop()});
 
-async function open(url,size='desktop',state){
- const ctx=await browser.newContext({viewport:SIZES[size],timezoneId:'Africa/Dar_es_Salaam'});
+async function open(url,size='desktop',state,cookies=signedIn){
+ const ctx=await browser.newContext({viewport:SIZES[size],timezoneId:'Africa/Dar_es_Salaam',storageState:cookies});
  // The typeface comes from Google Fonts. Answer it locally so the test needs no internet.
  await ctx.route(/fonts\.(googleapis|gstatic)\.com/,r=>r.fulfill({contentType:'text/css',body:''}));
  if(state)await ctx.addInitScript(s=>localStorage.setItem('fursa.v3',s),JSON.stringify(state));
@@ -152,4 +146,83 @@ test('a new opportunity needs its details, and typed text is never run as HTML',
  assert.strictEqual(await page.locator('.bd-card img').count(),0);
  assert.deepStrictEqual(errors,[]);
  await ctx.close();
+});
+
+const signedOut={cookies:[],origins:[]};
+
+test('sign in: a page sends you to the form, a wrong password says why',async()=>{
+ const {page,ctx}=await open('pipeline.html','phone',null,signedOut);
+ assert.match(page.url(),/login\.html$/);
+ await page.getByLabel('Email').fill(OWNER.email);
+ await page.getByLabel('Password',{exact:true}).fill('not-the-password');
+ await page.getByRole('button',{name:'Sign in'}).click();
+ await page.getByRole('alert').filter({hasText:'Wrong email or password'}).waitFor();
+ await page.getByLabel('Password',{exact:true}).fill(OWNER.password);
+ await page.getByLabel('Password',{exact:true}).press('Enter');
+ await page.waitForURL('**/index.html');
+ await page.locator('#me-name',{hasText:'Davy'}).waitFor({state:'attached'});
+ await ctx.close();
+});
+
+test('lock screen needs the password, and sign out ends the session',async()=>{
+ const {page,ctx}=await open('login.html','desktop',null,signedOut);
+ await page.getByLabel('Email').fill(OWNER.email);await page.getByLabel('Password',{exact:true}).fill(OWNER.password);
+ await page.getByRole('button',{name:'Sign in'}).click();
+ await page.locator('#me-name',{hasText:'Davy'}).waitFor();
+ await page.getByRole('button',{name:'Account menu'}).click();
+ await page.getByRole('link',{name:'Lock screen'}).click();
+ await page.waitForURL('**/lock.html');
+ await page.goto(base+'index.html');
+ assert.match(page.url(),/login\.html$/,'locked means the server has no session');
+ await page.goto(base+'lock.html');
+ await page.getByLabel('Password',{exact:true}).fill(OWNER.password);
+ await page.getByRole('button',{name:'Unlock'}).click();
+ await page.waitForURL('**/index.html');
+ await page.getByRole('button',{name:'Account menu'}).click();
+ await page.getByRole('link',{name:'Sign out'}).click();
+ await page.waitForURL('**/login.html');
+ await page.goto(base+'index.html');
+ assert.match(page.url(),/login\.html$/);
+ await ctx.close();
+});
+
+test('15 idle minutes lock the screen',async()=>{
+ const ctx=await browser.newContext();
+ await ctx.route(/fonts\.(googleapis|gstatic)\.com/,r=>r.fulfill({contentType:'text/css',body:''}));
+ await ctx.request.post(base+'api/login',{data:OWNER});
+ const page=await ctx.newPage();
+ await page.clock.install();
+ await page.goto(base+'index.html');
+ await page.locator('#me-name',{hasText:'Davy'}).waitFor();
+ await page.clock.fastForward('16:00');
+ await page.waitForURL('**/lock.html');
+ await ctx.close();
+});
+
+test('a temporary password must be replaced before anything opens',async()=>{
+ const admin=await browser.newContext({storageState:signedIn});
+ const person={name:'New Person',email:'new@example.com',role:'member',password:'Temporary-5521!'};
+ assert.ok((await admin.request.post(base+'api/users',{data:person})).ok());
+ await admin.close();
+ const {page,ctx}=await open('login.html','desktop',null,signedOut);
+ await page.getByLabel('Email').fill(person.email);await page.getByLabel('Password',{exact:true}).fill(person.password);
+ await page.getByRole('button',{name:'Sign in'}).click();
+ await page.getByLabel(/New password/).fill('Serengeti-7714!');
+ await page.getByRole('button',{name:'Set new password'}).click();
+ await page.waitForURL('**/index.html');
+ await ctx.close();
+});
+
+test('locking or signing out in one tab closes the others',async()=>{
+ for(const [link,where] of [['Lock screen','**/lock.html'],['Sign out','**/login.html']]){
+  const ctx=await browser.newContext();
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com/,r=>r.fulfill({contentType:'text/css',body:''}));
+  await ctx.request.post(base+'api/login',{data:OWNER});
+  const one=await ctx.newPage(),two=await ctx.newPage();
+  for(const p of [one,two]){await p.goto(base+'pipeline.html');await p.locator('#me-name',{hasText:'Davy'}).waitFor()}
+  await one.getByRole('button',{name:'Account menu'}).click();
+  await one.getByRole('link',{name:link}).click();
+  await two.waitForURL(where);
+  await ctx.close();
+ }
 });

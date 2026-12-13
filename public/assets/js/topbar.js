@@ -14,12 +14,15 @@ document.getElementById('page-topbar').innerHTML = `
   <div class="d-flex align-items-center">
     <div class="dropdown d-inline-block">
       <button type="button" class="btn header-item bg-light-subtle border-start border-end d-flex align-items-center" data-bs-toggle="dropdown" aria-label="Account menu">
-        <span class="header-profile-user rounded-circle d-inline-flex align-items-center justify-content-center bg-primary-subtle text-primary fw-semibold">D</span>
-        <span class="d-none d-xl-inline-block ms-2 fw-medium">Davy</span><i class="mdi mdi-chevron-down d-none d-xl-inline-block ms-1"></i>
+        <span class="header-profile-user rounded-circle d-inline-flex align-items-center justify-content-center bg-primary-subtle text-primary fw-semibold" id="me-initial" aria-hidden="true"></span>
+        <span class="d-none d-xl-inline-block ms-2 fw-medium" id="me-name"></span><i class="mdi mdi-chevron-down d-none d-xl-inline-block ms-1"></i>
       </button>
       <div class="dropdown-menu dropdown-menu-end">
-        <span class="dropdown-item-text text-muted">Founder, Odessa Lab</span>
+        <span class="dropdown-item-text text-muted" id="me-role"></span>
         <a class="dropdown-item" href="#" id="fd-reset"><i class="mdi mdi-restore font-size-16 align-middle me-1"></i> Reset sample data</a>
+        <a class="dropdown-item" href="#" id="fd-lock"><i class="mdi mdi-lock font-size-16 align-middle me-1"></i> Lock screen</a>
+        <div class="dropdown-divider"></div>
+        <a class="dropdown-item" href="#" id="fd-logout"><i class="mdi mdi-logout font-size-16 align-middle me-1"></i> Sign out</a>
       </div>
     </div>
   </div>

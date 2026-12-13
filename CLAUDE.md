@@ -9,3 +9,7 @@
 - Claude never submits an application. The founder reviews and submits.
 - Never invent opportunity data. Sample data starts with "Sample:".
 - Third-party libraries live in `public/assets/libs/`. Do not commit `layouts.zip`.
+- Backend: `server.js`, `routes/`, `schema.sql` (runs on every start, so only add safe `IF NOT EXISTS` changes).
+- Every API route sits behind `signedIn` and checks a permission with `allow()` from `auth.js`.
+- Save a change and its audit row in one transaction (`logged()` or `tx()` in `db.js`). Use `$1` parameters, never string-built values.
+- Tests need `TEST_DATABASE_URL`, a throwaway database. They erase it.
