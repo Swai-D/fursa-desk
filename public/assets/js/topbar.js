@@ -7,9 +7,10 @@ document.getElementById('page-topbar').innerHTML = `
       <a href="index.html" class="logo logo-light"><span class="logo-sm"><img src="assets/images/logo-sm.svg" alt="" height="30"></span><span class="logo-lg"><img src="assets/images/logo-sm.svg" alt="" height="24"> <span class="logo-txt">Fursa Desk</span></span></a>
     </div>
     <button type="button" class="btn btn-sm px-3 font-size-16 header-item" id="vertical-menu-btn" aria-label="Toggle menu"><i class="fa fa-fw fa-bars"></i></button>
-    <form class="app-search d-none d-sm-block" onsubmit="return false">
-      <div class="position-relative"><input type="search" class="form-control" placeholder="Search: coming later" aria-label="Search opportunities (coming later)" disabled><button class="btn btn-primary" type="submit" aria-label="Search" disabled><i class="bx bx-search-alt align-middle"></i></button></div>
+    <form class="app-search d-none d-sm-block" action="search.html" method="get" role="search">
+      <div class="position-relative"><input type="search" class="form-control" name="q" maxlength="100" placeholder="Search opportunities" aria-label="Search opportunities"><button class="btn btn-primary" type="submit" aria-label="Search"><i class="bx bx-search-alt align-middle"></i></button></div>
     </form>
+    <a href="search.html" class="btn header-item d-inline-flex align-items-center d-sm-none" aria-label="Search"><i class="bx bx-search-alt font-size-20"></i></a>
   </div>
   <div class="d-flex align-items-center">
     <div class="dropdown d-inline-block">
@@ -19,7 +20,6 @@ document.getElementById('page-topbar').innerHTML = `
       </button>
       <div class="dropdown-menu dropdown-menu-end">
         <span class="dropdown-item-text text-muted" id="me-role"></span>
-        <a class="dropdown-item" href="#" id="fd-reset"><i class="mdi mdi-restore font-size-16 align-middle me-1"></i> Reset sample data</a>
         <a class="dropdown-item" href="#" id="fd-lock"><i class="mdi mdi-lock font-size-16 align-middle me-1"></i> Lock screen</a>
         <div class="dropdown-divider"></div>
         <a class="dropdown-item" href="#" id="fd-logout"><i class="mdi mdi-logout font-size-16 align-middle me-1"></i> Sign out</a>

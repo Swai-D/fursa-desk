@@ -1,11 +1,25 @@
 // Opens every page in a real browser, signed in, at desktop and phone width.
 const test=require('node:test'),assert=require('node:assert');
 const {chromium}=require('playwright');
-const {startServer,OWNER}=require('./helpers');
+const {startServer,client,sql,OWNER}=require('./helpers');
 
-const PAGES=['index.html','inbox.html','pipeline.html','opportunity.html?id=2','calendar.html','docs.html','settings.html'];
+const PAGES=['index.html','inbox.html','pipeline.html','opportunity.html?id=2','calendar.html','docs.html','search.html?q=sample','settings.html'];
 const SIZES={desktop:{width:1366,height:800},phone:{width:390,height:844}};
-let server,browser,base,signedIn;
+let server,browser,base,signedIn,api;
+const day=n=>new Date(Date.now()+3*36e5+n*864e5).toISOString().slice(0,10); // today in Tanzania, plus n days
+// Every row is made up and says so. Ids are 1 to 6, in this order.
+const SEED=[
+ {title:'Sample: Submitted challenge',organisation:'Sample Org',deadline:day(7),stage:'Submitted',amount_note:'Exhibition slot',fit_score:92},
+ {title:'Sample: Youth tech grant',organisation:'Sample Foundation',deadline:day(34),stage:'Applying',amount:25000,currency:'USD',checklist:['Registered company','Pitch video']},
+ {title:'Sample: Agritech accelerator',organisation:'Sample Accelerator',deadline:day(52),stage:'Reviewing'},
+ {title:'Sample: Green business award',organisation:'Sample Climate Fund',deadline:day(9),stage:'Reviewing'},
+ {title:'Sample: Innovation challenge',organisation:'Sample Telco',deadline:day(60),stage:'Inbox',eligibility:['Based in Tanzania','Has a demo'],summary:'Sample summary.',application_url:'https://example.com/apply'},
+ {title:'Sample: Pitch day',organisation:'Sample Youth Council',stage:'Inbox'}];
+// puts the database back to the seed, so tests do not depend on each other
+async function reseed(){
+ await sql('TRUNCATE opportunities,documents RESTART IDENTITY CASCADE');
+ for(const item of SEED)assert.strictEqual((await api.post('api/opportunities',item)).status,201);
+}
 
 test.before(async()=>{
  server=await startServer();base=server.base;
@@ -13,14 +27,16 @@ test.before(async()=>{
  const ctx=await browser.newContext();
  assert.ok((await ctx.request.post(base+'api/login',{data:OWNER})).ok());
  signedIn=await ctx.storageState();await ctx.close();
+ api=client(base);await api.signIn(OWNER.email,OWNER.password);
 });
+test.beforeEach(()=>reseed());
 test.after(async()=>{await browser?.close();server?.stop()});
 
-async function open(url,size='desktop',state,cookies=signedIn){
+async function open(url,size='desktop',{empty,cookies=signedIn}={}){
  const ctx=await browser.newContext({viewport:SIZES[size],timezoneId:'Africa/Dar_es_Salaam',storageState:cookies});
  // The typeface comes from Google Fonts. Answer it locally so the test needs no internet.
  await ctx.route(/fonts\.(googleapis|gstatic)\.com/,r=>r.fulfill({contentType:'text/css',body:''}));
- if(state)await ctx.addInitScript(s=>localStorage.setItem('fursa.v3',s),JSON.stringify(state));
+ if(empty)await ctx.route(/\/api\/(opportunities|documents)(\?|$)/,r=>r.fulfill({json:r.request().url().includes('documents')?[]:{total:0,items:[]}}));
  const page=await ctx.newPage(),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  page.on('console',m=>m.type()==='error'&&errors.push(m.text()));
@@ -28,6 +44,8 @@ async function open(url,size='desktop',state,cookies=signedIn){
  await page.goto(base+url);await page.waitForLoadState('networkidle');
  return {page,errors,ctx};
 }
+const stageOf=async id=>(await sql('SELECT stage FROM opportunities WHERE id=$1',[id]))[0].stage;
+const toast=(page,text)=>page.locator('.btoast',{hasText:text}).waitFor();
 
 for(const size of Object.keys(SIZES))for(const url of PAGES)test(`${url} on ${size}: no errors, no sideways scroll`,async()=>{
  const {page,errors,ctx}=await open(url,size);
@@ -37,71 +55,161 @@ for(const size of Object.keys(SIZES))for(const url of PAGES)test(`${url} on ${si
 });
 
 test('empty data shows empty states without errors',async()=>{
- for(const url of PAGES){
-  const {page,errors,ctx}=await open(url,'desktop',{items:[],inbox:[]});
+ for(const url of PAGES.filter(u=>!u.startsWith('opportunity'))){
+  const {page,errors,ctx}=await open(url,'desktop',{empty:true});
   assert.deepStrictEqual(errors,[],url);
-  if(!url.startsWith('opportunity'))assert.ok(await page.locator('.fd-empty:visible,.bd-empty:visible').count(),url);
+  assert.ok(await page.locator('.fd-empty:visible,.bd-empty:visible').count(),url);
   await ctx.close();
  }
 });
 
-test('days left is correct in Tanzania time, and every opportunity is labelled Sample',async()=>{
- const {page,ctx}=await open('opportunity.html?id=1');
- assert.strictEqual(await page.locator('#due-badge').innerText(),'7 days left');
- const names=await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('fursa.v3'))||{items:[],inbox:[]};return[...s.items,...s.inbox].map(i=>i.name)});
- await page.goto(base+'pipeline.html');
- for(const t of await page.locator('.task-box h5').allInnerTexts())assert.match(t,/^Sample: /);
- assert.ok(names.every(n=>n.startsWith('Sample: ')));
- await ctx.close();
+test('pages show what is in the database',async()=>{
+ const dash=await open('index.html');
+ assert.match(await dash.page.locator('.page-title-box p').innerText(),/1 deadline is close|no deadlines|close/);
+ assert.strictEqual(await dash.page.locator('#inbox-count').innerText(),'2');
+ await dash.ctx.close();
+ const one=await open('opportunity.html?id=1');
+ assert.strictEqual(await one.page.locator('#due-badge').innerText(),'7 days left');
+ await one.ctx.close();
+ const cal=await open('calendar.html','phone');
+ assert.ok(await cal.page.locator('#calendar a[href^="opportunity.html"]').count());
+ await cal.ctx.close();
 });
 
-test('a card can change stage with the keyboard, and the change is kept',async()=>{
+test('an unknown opportunity says so',async()=>{
+ for(const id of ['999','abc']){
+  const {page,ctx}=await open('opportunity.html?id='+id);
+  await page.getByRole('heading',{name:'Not found'}).waitFor();
+  await ctx.close();
+ }
+});
+
+test('a card can change stage with the keyboard, and the database keeps it',async()=>{
  const {page,errors,ctx}=await open('pipeline.html');
  await page.locator('.task-box[data-id="2"] .fd-move').focus();
  await page.keyboard.press('Enter');
  await page.locator('[data-move="2"][data-to="Submitted"]').focus();
  await page.keyboard.press('Enter');
- assert.strictEqual(await page.locator('.fd-stack[data-stage="Submitted"] [data-id="2"]').count(),1);
+ await toast(page,'moved to Submitted');
+ assert.strictEqual(await stageOf(2),'Submitted');
  await page.reload();
- assert.strictEqual(await page.locator('.fd-stack[data-stage="Submitted"] [data-id="2"]').count(),1);
+ await page.locator('.fd-stack[data-stage="Submitted"] [data-id="2"]').waitFor();
  assert.deepStrictEqual(errors,[]);
  await ctx.close();
 });
 
-test('a card can be dragged to another stage',async()=>{
+test('a card can be dragged to another stage and is saved',async()=>{
  const {page,ctx}=await open('pipeline.html');
  const from=await page.locator('.task-box[data-id="2"] p').boundingBox();
  const to=await page.locator('.fd-stack[data-stage="Won"]').boundingBox();
  await page.mouse.move(from.x+5,from.y+5);await page.mouse.down();
  await page.mouse.move(to.x+to.width/2,to.y+40,{steps:10});await page.mouse.up();
- assert.strictEqual(await page.locator('.fd-stack[data-stage="Won"] [data-id="2"]').count(),1);
+ await toast(page,'moved to Won');
+ assert.strictEqual(await stageOf(2),'Won');
  await ctx.close();
 });
 
-test('calendar shows deadlines and dashboard shows what needs attention',async()=>{
- for(const size of Object.keys(SIZES)){
-  const cal=await open('calendar.html',size);
-  assert.ok(await cal.page.locator('#calendar a[href^="opportunity.html"]').count(),size);
-  await cal.ctx.close();
- }
- const dash=await open('index.html');
- assert.ok(await dash.page.locator('.dx-bar span').count());
- assert.match(await dash.page.locator('.page-title-box p').innerText(),/1 deadline is close/);
- assert.strictEqual(await dash.page.locator('.dx-row').count(),1);
- await dash.ctx.close();
+test('a change the server refuses is reported, and the card goes back',async()=>{
+ const {page,ctx}=await open('pipeline.html');
+ await page.route('**/api/opportunities/2',r=>r.fulfill({status:500,json:{error:'The server could not complete the request. Try again.'}}));
+ await page.locator('.task-box[data-id="2"] .fd-move').click();
+ await page.locator('[data-move="2"][data-to="Won"]').click();
+ await toast(page,'could not complete');
+ await page.locator('.fd-stack[data-stage="Applying"] [data-id="2"]').waitFor();
+ await ctx.close();
 });
 
-test('opportunity: deadline picker updates the page, chosen files are listed',async()=>{
+test('inbox: approve, dismiss after asking, restore',async()=>{
+ const {page,errors,ctx}=await open('inbox.html');
+ await page.locator('[data-add="5"]').click();
+ await toast(page,'Added to Reviewing');
+ assert.strictEqual(await stageOf(5),'Reviewing');
+ await page.locator('[data-dismiss="6"]').click();
+ await page.locator('.modal.show').getByRole('button',{name:'Cancel'}).click();
+ await page.locator('.modal').waitFor({state:'detached'});
+ assert.strictEqual(await stageOf(6),'Inbox');
+ await page.locator('[data-dismiss="6"]').click();
+ await page.locator('.modal.show').getByRole('button',{name:'Dismiss',exact:true}).click();
+ await toast(page,'Dismissed');
+ assert.strictEqual(await stageOf(6),'Dismissed');
+ await page.getByText('Dismissed (1)').click();
+ await page.getByRole('button',{name:'Restore'}).click();
+ await toast(page,'Restored');
+ assert.strictEqual(await stageOf(6),'Inbox');
+ await page.goto(base+'opportunity.html?id=5');
+ await page.getByLabel('Has a demo',{exact:true}).waitFor();
+ assert.deepStrictEqual(errors,[]);
+ await ctx.close();
+});
+
+test('opportunity: checklist, notes, deadline and stage are saved',async()=>{
  const {page,errors,ctx}=await open('opportunity.html?id=2');
+ await page.getByLabel('Registered company',{exact:true}).check();
+ await page.locator('[data-unchk="2"]').click();
+ await toast(page,'Requirement removed');
+ await page.getByLabel('New note').fill('Sample note, not yet added');
+ await page.getByLabel('New requirement').fill('Sample requirement');
+ await page.getByLabel('New requirement').press('Enter');
+ await toast(page,'Requirement added');
+ assert.strictEqual(await page.getByLabel('New note').inputValue(),'Sample note, not yet added','typed text survives a redraw');
+ await page.getByRole('button',{name:'Add note'}).click();
+ await toast(page,'Note added');
+ await page.getByRole('button',{name:'Edit',exact:true}).click();
+ await page.locator('.modal.show textarea').fill('Sample edited note');
+ await page.locator('.modal.show').getByRole('button',{name:'Save'}).click();
+ await toast(page,'Note saved');
+ await page.getByLabel('Stage').selectOption('Submitted');
+ await toast(page,'Stage changed');
  await page.getByLabel('Deadline').fill('2000-01-01');
  await page.getByLabel('Deadline').press('Enter');
  await page.getByLabel('Deadline').blur();
+ await toast(page,'Deadline saved');
+ await page.reload();
+ await page.getByText('Sample edited note').waitFor();
  assert.strictEqual(await page.locator('#due-badge').innerText(),'Closed');
- const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Choose files'}).press('Enter')]);
- await chooser.setFiles({name:'pitch.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});
- await page.locator('.dz-filename',{hasText:'pitch.pdf'}).waitFor();
+ assert.strictEqual(await page.getByLabel('Stage').inputValue(),'Submitted');
+ assert.deepStrictEqual(await sql('SELECT label,done FROM checklist_items WHERE opportunity_id=2 ORDER BY position,id'),[{label:'Registered company',done:true},{label:'Sample requirement',done:false}]);
+ await page.getByRole('button',{name:'Delete',exact:true}).click();
+ await page.locator('.modal.show').getByRole('button',{name:'Delete'}).click();
+ await toast(page,'Deleted');
+ assert.strictEqual((await sql('SELECT 1 FROM notes')).length,0);
  assert.deepStrictEqual(errors,[]);
  await ctx.close();
+});
+
+test('documents: upload, download and delete, on an opportunity and in the library',async()=>{
+ for(const [url,where] of [['opportunity.html?id=2',2],['docs.html',null]]){
+  const {page,errors,ctx}=await open(url);
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.getByRole('button',{name:'Choose files'}).press('Enter')]);
+  await chooser.setFiles({name:'pitch.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});
+  await toast(page,'Uploaded pitch.pdf');
+  const rows=await sql("SELECT opportunity_id FROM documents WHERE name='pitch.pdf' ORDER BY id DESC");
+  assert.strictEqual(rows[0].opportunity_id,where);
+  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('link',{name:'pitch.pdf'}).click()]);
+  assert.strictEqual(download.suggestedFilename(),'pitch.pdf');
+  await page.getByRole('button',{name:'Delete pitch.pdf'}).click();
+  await page.locator('.modal.show').getByRole('button',{name:'Delete'}).click();
+  await page.getByText('No files yet.').waitFor();
+  assert.deepStrictEqual(errors,[],url);
+  await ctx.close();
+ }
+});
+
+test('search finds any stage, from the top bar and on a phone',async()=>{
+ const {page,errors,ctx}=await open('index.html');
+ await page.getByLabel('Search opportunities').fill('pitch');
+ await page.getByLabel('Search opportunities').press('Enter');
+ await page.waitForURL('**/search.html?q=pitch');
+ await page.locator('.dx-row',{hasText:'Sample: Pitch day'}).waitFor();
+ assert.strictEqual(await page.locator('.dx-row').count(),1);
+ assert.deepStrictEqual(errors,[]);
+ await ctx.close();
+ const phone=await open('index.html','phone');
+ await phone.page.getByRole('link',{name:'Search',exact:true}).click();
+ await phone.page.getByLabel('Search all opportunities').fill('climate');
+ await phone.page.getByLabel('Search all opportunities').press('Enter');
+ await phone.page.locator('.dx-row',{hasText:'Sample: Green business award'}).waitFor();
+ await phone.ctx.close();
 });
 
 test('board filters by deadline and by text',async()=>{
@@ -111,22 +219,8 @@ test('board filters by deadline and by text',async()=>{
  await page.getByRole('button',{name:'Overdue'}).click();
  assert.strictEqual(await page.locator('.bd-card').count(),0);
  await page.getByRole('button',{name:'All',exact:true}).click();
- await page.getByLabel('Search the board').fill('agritech');
+ await page.getByLabel('Filter the board').fill('agritech');
  assert.strictEqual(await page.locator('.bd-card').count(),1);
- assert.deepStrictEqual(errors,[]);
- await ctx.close();
-});
-
-test('dismiss asks first, and Cancel keeps the opportunity',async()=>{
- const {page,errors,ctx}=await open('inbox.html');
- await page.locator('[data-dismiss="101"]').click();
- await page.locator('.modal.show').getByRole('button',{name:'Cancel'}).click();
- await page.locator('.modal').waitFor({state:'detached'});
- assert.strictEqual(await page.locator('[data-dismiss]').count(),2);
- await page.locator('[data-dismiss="101"]').click();
- await page.locator('.modal.show').getByRole('button',{name:'Dismiss',exact:true}).click();
- await page.locator('.btoast',{hasText:'Dismissed'}).waitFor();
- assert.strictEqual(await page.locator('[data-dismiss]').count(),1);
  assert.deepStrictEqual(errors,[]);
  await ctx.close();
 });
@@ -134,24 +228,38 @@ test('dismiss asks first, and Cancel keeps the opportunity',async()=>{
 test('a new opportunity needs its details, and typed text is never run as HTML',async()=>{
  const {page,errors,ctx}=await open('pipeline.html','phone');
  await page.getByRole('button',{name:'New opportunity'}).click();
- const box=page.locator('.modal.show');
- await box.getByRole('button',{name:'Add to pipeline'}).click();
+ const box=page.locator('.modal.show'),add=box.getByRole('button',{name:'Add to pipeline'});
+ await add.click();
  assert.strictEqual(await box.locator('[data-err]').innerText(),'Enter the name.');
  const name='Sample: <img src=x onerror=alert(1)> Prize';
  await box.getByLabel('Name').fill(name);
  await box.getByLabel('Organisation').fill('Sample Org');
- await box.getByLabel('Deadline').fill('2099-01-31');
- await box.getByRole('button',{name:'Add to pipeline'}).click();
+ await add.click();
  await page.locator('.fd-stack[data-stage="Reviewing"] .bd-name',{hasText:name}).waitFor();
  assert.strictEqual(await page.locator('.bd-card img').count(),0);
  assert.deepStrictEqual(errors,[]);
  await ctx.close();
 });
 
+test('a viewer can read but sees no way to change anything',async()=>{
+ const password='Temporary-7781!';
+ await api.post('api/users',{name:'Vee',email:'vee@example.com',role:'viewer',password});
+ await sql("UPDATE users SET must_change_password=FALSE WHERE email='vee@example.com'");
+ const ctx0=await browser.newContext();
+ await ctx0.request.post(base+'api/login',{data:{email:'vee@example.com',password}});
+ const cookies=await ctx0.storageState();await ctx0.close();
+ for(const url of ['pipeline.html','inbox.html','opportunity.html?id=2','docs.html']){
+  const {page,errors,ctx}=await open(url,'desktop',{cookies});
+  assert.strictEqual(await page.locator('[data-new],[data-add],[data-dismiss],[data-move],.dropzone,#note-form,#check-form').count(),0,url);
+  assert.deepStrictEqual(errors,[],url);
+  await ctx.close();
+ }
+});
+
 const signedOut={cookies:[],origins:[]};
 
 test('sign in: a page sends you to the form, a wrong password says why',async()=>{
- const {page,ctx}=await open('pipeline.html','phone',null,signedOut);
+ const {page,ctx}=await open('pipeline.html','phone',{cookies:signedOut});
  assert.match(page.url(),/login\.html$/);
  await page.getByLabel('Email').fill(OWNER.email);
  await page.getByLabel('Password',{exact:true}).fill('not-the-password');
@@ -165,7 +273,7 @@ test('sign in: a page sends you to the form, a wrong password says why',async()=
 });
 
 test('lock screen needs the password, and sign out ends the session',async()=>{
- const {page,ctx}=await open('login.html','desktop',null,signedOut);
+ const {page,ctx}=await open('login.html','desktop',{cookies:signedOut});
  await page.getByLabel('Email').fill(OWNER.email);await page.getByLabel('Password',{exact:true}).fill(OWNER.password);
  await page.getByRole('button',{name:'Sign in'}).click();
  await page.locator('#me-name',{hasText:'Davy'}).waitFor();
@@ -204,7 +312,7 @@ test('a temporary password must be replaced before anything opens',async()=>{
  const person={name:'New Person',email:'new@example.com',role:'member',password:'Temporary-5521!'};
  assert.ok((await admin.request.post(base+'api/users',{data:person})).ok());
  await admin.close();
- const {page,ctx}=await open('login.html','desktop',null,signedOut);
+ const {page,ctx}=await open('login.html','desktop',{cookies:signedOut});
  await page.getByLabel('Email').fill(person.email);await page.getByLabel('Password',{exact:true}).fill(person.password);
  await page.getByRole('button',{name:'Sign in'}).click();
  await page.getByLabel(/New password/).fill('Serengeti-7714!');

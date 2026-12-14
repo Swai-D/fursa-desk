@@ -74,6 +74,11 @@ module.exports=app=>{
   const row=await tx(async run=>{
    const [updated]=await run(`UPDATE opportunities SET ${cols.map((c,i)=>`${c}=$${i+2}`)},updated_at=now() WHERE id=$1 RETURNING *`,[before.id,...Object.values(data)]);
    if(!updated)fail(404,'Opportunity not found');
+   // leaving the Inbox: the eligibility points become the checklist, unless there already is one
+   if(before.stage==='Inbox'&&data.stage&&!['Inbox','Dismissed'].includes(data.stage))
+    await run(`INSERT INTO checklist_items(opportunity_id,label,position)
+     SELECT o.id,e.label,e.n-1 FROM opportunities o, jsonb_array_elements_text(o.eligibility) WITH ORDINALITY AS e(label,n)
+     WHERE o.id=$1 AND NOT EXISTS(SELECT 1 FROM checklist_items c WHERE c.opportunity_id=o.id)`,[before.id]);
    const moved=data.stage&&data.stage!==before.stage;
    await audit(req.user,moved?'stage_change':'update','opportunity',before.id,moved?{from:before.stage,to:data.stage,fields:cols}:{fields:cols},run);
    return updated;
