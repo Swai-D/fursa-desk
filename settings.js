@@ -3,15 +3,18 @@ const {q,one}=require('./db'),{fail,text}=require('./http'),{MODELS}=require('./
 const DEFAULTS={
  profile:'Odessa Lab Technologies: a software company in Tanzania.',
  model:'claude-haiku-5-5',
+ draftModel:'claude-sonnet-5-5', // writing needs a stronger model than sorting posts
  dailyCapUsd:1,
  intervalHours:24,    // 0 turns the automatic run off
  runsPerDay:4,        // limits what Apify can charge
  postsPerSource:10,
  maxAgeDays:14};
 const number=(label,min,max,whole=true)=>v=>{if(typeof v!=='number'||!(v>=min&&v<=max)||(whole&&!Number.isInteger(v)))fail(400,`${label} must be a ${whole?'whole ':''}number from ${min} to ${max}`);return v};
+function known(v){if(!Object.hasOwn(MODELS,v))fail(400,'Choose a model from the list');return v}
 const RULES={
  profile:v=>text(v,'Profile',{max:5000,required:true}),
- model:v=>{if(!Object.hasOwn(MODELS,v))fail(400,'Choose a model from the list');return v},
+ model:known,
+ draftModel:known,
  dailyCapUsd:number('Daily limit',0,100,false),
  intervalHours:number('Hours between runs',0,720),
  runsPerDay:number('Runs per day',1,24),

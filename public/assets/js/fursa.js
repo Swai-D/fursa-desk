@@ -20,7 +20,7 @@ const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const query=name=>new URLSearchParams(location.search).get(name)||'';
 
 // What the current page needs, as last read from the server.
-let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT;
+let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT,DRAFTS;
 const canWrite=()=>ME.role!=='viewer';
 const mineOrOwner=userId=>canWrite()&&(ME.role==='owner'||userId===ME.id);
 
@@ -47,6 +47,7 @@ async function load(){
  ME=ME||await api('GET','api/me');
  ALL=await everything();
  if(page==='opportunity')ONE=await api('GET','api/opportunities/'+encodeURIComponent(query('id'))).catch(e=>{if([400,404].includes(e.status))return null;throw e});
+ if(page==='opportunity'&&ONE)DRAFTS=await api('GET',`api/opportunities/${ONE.id}/drafts`);
  if(page==='settings')[SETTINGS,SOURCES,COLLECT]=await Promise.all(['api/settings','api/sources','api/ingest'].map(u=>api('GET',u)));
  if(page==='docs')FILES=await api('GET','api/documents?library=1');
  if(page==='search')FOUND=query('q').trim()?await everything(query('q').trim()):[];
@@ -157,7 +158,7 @@ function detail(){
  +`<div class="row"><div class="col-xl-8">
  ${about(i)}
  ${card('Eligibility checklist',checks+addCheck)}
- ${card('<label for="draft" class="mb-0">Application draft</label>','<textarea class="form-control mb-3" id="draft" rows="4" placeholder="Claude drafting is coming later. You will review every draft before you submit it." disabled></textarea><button type="button" class="btn btn-primary" disabled><i class="bx bx-bot me-1"></i>Ask Claude to draft (coming later)</button>')}
+ ${draftCard()}
  ${card('Notes',notes+addNote)}
  </div><div class="col-xl-4">
  ${card('',`<label class="form-label" for="stage">Stage</label><select class="form-select mb-3" id="stage" ${off}>${stages.map(s=>`<option ${s===i.stage?'selected':''}>${s}</option>`).join('')}</select><label class="form-label" for="due">Deadline</label><input type="text" class="form-control" id="due" value="${esc(i.deadline)}" placeholder="No deadline" ${off}>`)}
@@ -165,6 +166,73 @@ function detail(){
  ${card('Documents',`<div id="files-slot"></div><ul class="list-group list-group-flush" id="doc-list">${fileRows(i.documents)}</ul>`)}
  </div></div>`;
 }
+
+// Application drafts: Claude writes, the founder edits, copies and submits.
+let shown=null,asking=false,askOpen=false; // version on screen (null = newest), Claude writing, request form open
+const ticked=new Set();               // files chosen to send, kept across redraws
+const unsaved=new Map();            // edited text not saved yet, by version number
+const current=()=>DRAFTS.versions.find(v=>v.version===shown)||DRAFTS.versions[0];
+const gaps=body=>(body.match(/\[NEEDED:/g)||[]).length;
+const gapText=body=>gaps(body)?`${plural(gaps(body),'place')} marked [NEEDED: …] still to fill in.`:'';
+const sendRows=()=>DRAFTS.files.map(f=>`<div class="form-check"><input class="form-check-input" type="checkbox" id="f${f.id}" data-send="${f.id}" ${ticked.has(f.id)?'checked':''} ${f.readable?'':'disabled'}><label class="form-check-label text-break" for="f${f.id}">${esc(f.name)} <span class="text-muted small">${f.library?'library':'this opportunity'}${f.readable?'':' · save as PDF to use it'}</span></label></div>`).join('')||'<p class="text-muted small mb-0">Nothing to send yet. Upload your company profile or pitch deck under Documents for a better draft.</p>';
+const wireSend=()=>document.querySelectorAll('[data-send]').forEach(x=>x.onchange=()=>x.checked?ticked.add(+x.dataset.send):ticked.delete(+x.dataset.send));
+function draftCard(){
+ const d=current(),write=canWrite(),busy=asking||DRAFTS.writing;
+ const ask=write?`<details class="mb-3" id="ask-box" ${!d||busy||askOpen?'open':''}><summary class="fw-semibold mb-2">${d?'Ask Claude for a new draft':'Ask Claude to write the first draft'}</summary>
+  <label class="form-label" for="ask-questions">Application questions (paste them here)</label><textarea class="form-control mb-2" id="ask-questions" data-keep rows="4" maxlength="10000" placeholder="Leave empty for an application letter"></textarea>
+  <label class="form-label" for="ask-more">Anything else Claude should know (optional)</label><input class="form-control mb-2" id="ask-more" data-keep maxlength="2000" placeholder="For example: keep each answer under 150 words">
+  <fieldset class="mb-2"><legend class="form-label font-size-13">Files to use</legend><div id="send-files">${sendRows()}</div></fieldset>
+  <p class="small text-muted">Your profile, this opportunity, your notes and the ticked files are sent to Claude (Anthropic).</p>
+  <button type="button" class="btn btn-primary" id="ask-claude" ${busy||!DRAFTS.ready?'disabled':''}><i class="bx ${busy?'bx-loader-alt bx-spin':'bx-bot'} me-1"></i>${busy?'Claude is writing…':'Ask Claude to draft'}</button>
+  ${DRAFTS.ready?(busy?'<span class="small text-muted ms-2">This can take a minute or two.</span>':''):'<p class="small text-muted mt-2 mb-0">Set ANTHROPIC_API_KEY on the server to use this.</p>'}</details>`:'';
+ const versions=d?`<div class="d-flex align-items-center gap-2 mb-2"><label class="mb-0 small" for="draft-version">Version</label><select class="form-select form-select-sm w-auto" id="draft-version">${DRAFTS.versions.map(v=>`<option value="${v.version}" ${v===d?'selected':''}>${v.version} · ${esc(v.author||'Removed user')} · ${fmtDay(new Date(v.created_at))}</option>`).join('')}</select></div>
+  <textarea class="form-control mb-1" id="draft-body" data-draft rows="18" maxlength="100000" aria-label="Draft text" ${write?'':'readonly'}>${esc(unsaved.get(d.version)??d.body)}</textarea>
+  <p class="small text-warning mb-2" id="draft-gaps">${gapText(d.body)}</p>
+  <div class="d-flex flex-wrap gap-2">${write?'<button type="button" class="btn btn-primary" id="draft-save">Save changes</button>':''}<button type="button" class="btn btn-light" id="draft-copy"><i class="bx bx-copy me-1"></i>Copy</button><button type="button" class="btn btn-light" id="draft-download"><i class="bx bx-download me-1"></i>Download</button></div>
+  <p class="small text-muted mt-2 mb-0">Read it carefully before you use it. You submit it yourself on the organiser’s site.</p>`:(write?'':'<p class="text-muted mb-0">No draft yet.</p>');
+ return card('Application draft',ask+versions);
+}
+function draftWidgets(){
+ const i=ONE,box=$('[data-draft]'),url=`api/opportunities/${i.id}/drafts`;
+ wireSend();
+ // remember what the person chose (the click comes before the form opens or closes)
+ if($('#ask-box'))$('#ask-box').firstElementChild.onclick=()=>askOpen=!$('#ask-box').open;
+ if($('#ask-claude'))$('#ask-claude').onclick=async()=>{
+  const sent={questions:$('#ask-questions').value,instructions:$('#ask-more').value,documentIds:DRAFTS.files.filter(f=>ticked.has(f.id)&&f.readable).map(f=>f.id)};
+  asking=true;draw();
+  let problem;
+  try{await api('POST',url+'/generate',sent);shown=null;askOpen=false}catch(e){problem=e.message}
+  asking=false;await refresh();
+  if(problem)toast(problem,'error');else toast('Draft ready. Check it carefully.');
+ };
+ // someone else (or another tab) is writing: look again shortly
+ if(DRAFTS.writing&&!asking)setTimeout(async()=>{try{DRAFTS=await api('GET',url);draw()}catch(e){console.warn(e.message)}},5000);
+ if(!box)return;
+ $('#draft-version').onchange=e=>{const v=+e.target.value;shown=v===DRAFTS.versions[0].version?null:v;draw();$('#draft-version').focus()};
+ box.oninput=()=>{
+  const d=current();
+  if(canWrite()&&box.value!==d.body)unsaved.set(d.version,box.value);else unsaved.delete(d.version);
+  $('#draft-gaps').textContent=gapText(box.value);
+ };
+ box.oninput();
+ if($('#draft-save'))$('#draft-save').onclick=async e=>{
+  if(box.value.trim()===current().body)return toast('Nothing has changed','info');
+  e.target.disabled=true;
+  try{await api('POST',url,{body:box.value,latest:DRAFTS.versions[0].version});unsaved.delete(current().version);shown=null;await refresh();toast('Saved as a new version')}
+  catch(x){toast(x.message,'error');e.target.disabled=false} // the text stays on screen
+ };
+ $('#draft-copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(box.value);toast('Copied')}
+  catch(e){box.select();toast('Press Ctrl+C to copy the selected text','info')}
+ };
+ $('#draft-download').onclick=()=>{
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([box.value],{type:'text/plain;charset=utf-8'}));
+  a.download=`${i.title.replace(/[^\p{L}\p{N} _-]+/gu,'').trim().slice(0,80)||'application'} draft v${current().version}.txt`;
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ };
+}
+// Leaving with unsaved edits asks first.
+addEventListener('beforeunload',e=>{if(unsaved.size)e.preventDefault()});
 
 // Documents: the reusable library, and the files of one opportunity.
 function fileRows(files){
@@ -210,7 +278,7 @@ function settings(){
  const select=(name,label,options)=>`<div class="col-sm-6 mb-3"><label class="form-label" for="s-${name}">${label}</label><select class="form-select" id="s-${name}" name="${name}" data-keep ${off}>${options.map(([v,text])=>`<option value="${v}" ${String(v)===String(s[name])?'selected':''}>${esc(text)}</option>`).join('')}</select></div>`;
  const hours=Object.entries({...HOURS,...(HOURS[s.intervalHours]?{}:{[s.intervalHours]:`Every ${s.intervalHours} hours`})});
  const form=`<form id="settings-form" novalidate><label class="form-label" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="6" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><p class="small text-muted">Claude judges how well each opportunity fits this. Add what you build, where you are registered, your stage and team, and your other ventures.</p>
-  <div class="row">${select('intervalHours','Collect automatically',hours)}${num('runsPerDay','Most runs in a day','min="1" max="24"')}${select('model','Claude model',s.models.map(m=>[m.id,m.label]))}${num('postsPerSource','Posts per account or hashtag','min="1" max="50"')}${num('maxAgeDays','Look back (days)','min="1" max="90"')}${num('dailyCapUsd','Daily Claude limit (US$)','min="0" max="100" step="0.1"')}</div>
+  <div class="row">${select('intervalHours','Collect automatically',hours)}${num('runsPerDay','Most runs in a day','min="1" max="24"')}${select('model','Model that reads posts',s.models.map(m=>[m.id,m.label]))}${select('draftModel','Model that writes drafts',s.models.map(m=>[m.id,m.label]))}${num('postsPerSource','Posts per account or hashtag','min="1" max="50"')}${num('maxAgeDays','Look back (days)','min="1" max="90"')}${num('dailyCapUsd','Daily Claude limit (US$)','min="0" max="100" step="0.1"')}</div>
   <p class="small text-muted">Apify charges for each post: at most ${s.runsPerDay} runs × ${plural(SOURCES.filter(x=>x.active).length,'watched source')} × ${s.postsPerSource} posts = ${s.runsPerDay*SOURCES.filter(x=>x.active).length*s.postsPerSource} posts a day.</p>
   ${isOwner()?'<button class="btn btn-primary">Save settings</button>':'<p class="text-muted mb-0">Only an owner can change these.</p>'}</form>`;
  return title('Settings','What to watch on Instagram, and how Claude reads it')+`<div class="row"><div class="col-xl-7">${card('Watched on Instagram',`<p class="text-muted small">Public accounts and hashtags only.</p><ul class="list-group list-group-flush">${list}</ul>${add}`)}${card('Claude',form)}</div>
@@ -358,6 +426,8 @@ function uploader(){
    FILES=ONE?(await api('GET','api/opportunities/'+ONE.id)).documents:await api('GET','api/documents?library=1');
    if(ONE)ONE.documents=FILES;
    $('#doc-list').innerHTML=fileRows(FILES);wireFiles();
+   // the new file can be ticked for Claude at once; the page is not redrawn, so other uploads carry on
+   if(ONE&&$('#send-files')){DRAFTS=await api('GET',`api/opportunities/${ONE.id}/drafts`);$('#send-files').innerHTML=sendRows();wireSend()}
   }catch(e){toast(e.message,'error')}
  });
 }
@@ -382,6 +452,7 @@ function opportunityWidgets(){
  document.querySelectorAll('[data-del-note]').forEach(x=>x.onclick=()=>confirmDelete('Delete this note?','The note will be deleted.','api/notes/'+x.dataset.delNote));
  document.querySelectorAll('[data-edit-note]').forEach(x=>x.onclick=()=>{const n=i.notes.find(v=>v.id===+x.dataset.editNote);
   dialog('Edit note',`<textarea class="form-control" name="body" rows="5" maxlength="10000" aria-label="Note">${esc(n.body)}</textarea>`,'Save',async data=>{await api('PATCH','api/notes/'+n.id,{body:data.get('body')});await refresh();toast('Note saved')})});
+ draftWidgets();
  if(window.flatpickr&&canWrite()){
   picker=flatpickr('#due',{altInput:true,altFormat:'j M Y',dateFormat:'Y-m-d',allowInput:true,disableMobile:true,
    onClose:(dates,value)=>{if(value!==(i.deadline||'')){i.deadline=value||null;act(()=>change(i.id,{deadline:i.deadline}),'Deadline saved')}}});
