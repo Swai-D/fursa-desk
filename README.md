@@ -5,7 +5,7 @@ Opportunity tracker for founders: find funding and competition opportunities on 
 **Stack (same as BRELA Desk):** Node.js + Express, PostgreSQL, the Dason (Bootstrap 5) template in `public/`. No build step.
 
 ## Status
-Phase 3 is in place: the pages read and save real data in PostgreSQL, behind sign-in. There is no Instagram ingestion or Claude drafting yet, so you add opportunities yourself with **New opportunity**. A new installation starts empty.
+Phase 4 is in place: Fursa Desk can collect public Instagram posts, have Claude read them, and put real opportunities in your Inbox. You can still add your own with **New opportunity**. Claude drafting of applications is not built yet.
 
 ## Run it on your computer
 You need Node 20.6 or newer and PostgreSQL (or Docker).
@@ -29,7 +29,29 @@ The pages can no longer be opened as plain files. They need the server.
 | `JWT_SECRET` | a long random value (`openssl rand -hex 32`) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | the first owner; used only while there are no users |
 
-Do not set `NODE_ENV=development` on Railway. Without it, cookies are sent over HTTPS only. `ENCRYPTION_KEY`, `APIFY_TOKEN` and `ANTHROPIC_API_KEY` are not used yet.
+Do not set `NODE_ENV=development` on Railway. Without it, cookies are sent over HTTPS only. `APIFY_TOKEN`, `ANTHROPIC_API_KEY` and `INGEST_API_TOKEN` are optional (see below). `ENCRYPTION_KEY` is not used.
+
+## Instagram collection
+Collection is off until you add the keys and something to watch.
+
+1. Add `APIFY_TOKEN` (from the Apify Console) and `ANTHROPIC_API_KEY` (from the Claude Console) to the server variables, and restart.
+2. Sign in as an owner and open **Settings**. Add public accounts or hashtags, and describe yourself and your ventures. Claude judges fit from that text.
+3. Press **Run now** to try it. After that it runs by itself (once a day unless you change it).
+
+For each new post: it is stored once (same address or same words counts once), Claude reads the text and the first picture, and if it is an open opportunity it appears in the Inbox. A post that cannot be read is tried three times.
+
+**Cost.** Apify charges per post it returns, so Settings limits the runs in a day (4 to start) and shows the most posts that can mean. Claude charges per token; Settings has a daily limit (US$ 1 to start) and shows today's spend. The prices used for the limit are in `ingest/analyse.js`; check them if Anthropic changes its prices.
+
+**Instagram's rules.** The collection reads public pages without signing in to Instagram. Instagram's terms restrict automated collection without permission, so this carries a risk you accept by turning it on. Keep the number of accounts and runs small.
+
+To use another collection service, write a module like `ingest/apify.js` with `ready()` and `fetchPosts()`.
+
+## Let Claude add opportunities
+Set `INGEST_API_TOKEN` (32 characters or more). With that key, and only to add to the Inbox:
+
+- MCP server: `https://<your-app>/mcp`, one tool, `add_opportunity`. In Claude Code:
+  `claude mcp add --transport http fursa-desk https://<your-app>/mcp --header "Authorization: Bearer <token>"`
+- Plain API: `POST /api/external/opportunities` with the same header and JSON such as `{"title":"…","organisation":"…","deadline":"2027-01-31"}`.
 
 ## Test
 ```
@@ -62,7 +84,9 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Opportunities | `GET, POST /api/opportunities`, `GET, PATCH, DELETE /api/opportunities/:id` |
 | Checklist and notes | `POST /api/opportunities/:id/checklist` or `/notes`, `PATCH, DELETE /api/checklist/:id` or `/api/notes/:id` |
 | Documents | `GET, POST /api/documents`, `GET` (download), `DELETE /api/documents/:id` |
-| Owner only | `/api/sources`, `/api/users`, `GET /api/audit` |
+| Collection | `GET, PUT /api/settings`, `GET /api/ingest`, `POST /api/ingest/run` |
+| Sources | `GET /api/sources`; owners add, change and remove |
+| Owner only | `/api/users`, `GET /api/audit` |
 
 ## Pages
 | Page | What it does | Dason reference |
@@ -74,12 +98,12 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Calendar | Month and list views of deadlines | apps-calendar, FullCalendar |
 | Documents | Reusable files: upload, download, delete | Dropzone |
 | Search | Large centred top bar with suggestions (arrows, Enter), and a results page | BRELA Desk universal search |
-| Settings | Placeholder until Phase 4 | |
+| Settings | Watched accounts and hashtags, your profile, schedule, model, daily limit, run status | |
 
 ## Roadmap
 1. UI fidelity
 2. Backend: Express + PostgreSQL on Railway, login, roles, audit log, API
-3. Connect the UI to the API (this)
-4. Instagram ingestion (Apify) and Claude analysis into the Inbox
+3. Connect the UI to the API
+4. Instagram ingestion (Apify) and Claude analysis into the Inbox (this)
 5. Claude drafts applications; you review and submit
 6. Hardening: reminders, backups, security checks

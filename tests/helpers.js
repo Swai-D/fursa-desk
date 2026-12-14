@@ -20,7 +20,7 @@ async function startServer(){
   child.on('exit',code=>reject(new Error(`Server stopped (${code}):\n${log}`)));
   setTimeout(()=>reject(new Error('Server did not start:\n'+log)),20000).unref();
  });
- return {base:`http://127.0.0.1:${port}/`,stop:()=>child.kill(),log:()=>log};
+ return {base:`http://127.0.0.1:${port}/`,stop:()=>child.kill(),exited:new Promise(r=>child.on('exit',r)),log:()=>log};
 }
 // A small API client that keeps its own cookie, like one browser.
 function client(base){

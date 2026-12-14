@@ -98,3 +98,32 @@ CREATE TABLE IF NOT EXISTS audit_log(
   entity_id INT,
   details JSONB NOT NULL DEFAULT '{}',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+
+-- Phase 4: Instagram collection and Claude analysis
+ALTER TABLE raw_posts ADD COLUMN IF NOT EXISTS author TEXT;
+ALTER TABLE raw_posts ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','added','skipped','failed'));
+ALTER TABLE raw_posts ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DEFAULT 0;
+ALTER TABLE raw_posts ADD COLUMN IF NOT EXISTS note TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS opportunities_source_post ON opportunities(source_post_id) WHERE source_post_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS settings(
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL);
+
+CREATE TABLE IF NOT EXISTS ai_usage(
+  id SERIAL PRIMARY KEY,
+  raw_post_id INT REFERENCES raw_posts(id) ON DELETE SET NULL,
+  model TEXT NOT NULL,
+  input_tokens INT NOT NULL,
+  output_tokens INT NOT NULL,
+  cost_usd NUMERIC(12,6) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+
+CREATE TABLE IF NOT EXISTS ingest_runs(
+  id SERIAL PRIMARY KEY,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'running',
+  new_posts INT NOT NULL DEFAULT 0,
+  added INT NOT NULL DEFAULT 0,
+  message TEXT);

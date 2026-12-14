@@ -20,7 +20,7 @@ const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const query=name=>new URLSearchParams(location.search).get(name)||'';
 
 // What the current page needs, as last read from the server.
-let ME,ALL=[],ONE=null,FILES=[],FOUND=[];
+let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT;
 const canWrite=()=>ME.role!=='viewer';
 const mineOrOwner=userId=>canWrite()&&(ME.role==='owner'||userId===ME.id);
 
@@ -47,6 +47,7 @@ async function load(){
  ME=ME||await api('GET','api/me');
  ALL=await everything();
  if(page==='opportunity')ONE=await api('GET','api/opportunities/'+encodeURIComponent(query('id'))).catch(e=>{if([400,404].includes(e.status))return null;throw e});
+ if(page==='settings')[SETTINGS,SOURCES,COLLECT]=await Promise.all(['api/settings','api/sources','api/ingest'].map(u=>api('GET',u)));
  if(page==='docs')FILES=await api('GET','api/documents?library=1');
  if(page==='search')FOUND=query('q').trim()?await everything(query('q').trim()):[];
 }
@@ -73,6 +74,10 @@ const title=(h,sub,action='')=>`<div class="row"><div class="col-12"><div class=
 const newButton=()=>canWrite()?'<button type="button" class="btn btn-primary" data-new><i class="bx bx-plus me-1"></i>New opportunity</button>':'';
 const card=(heading,body,cls='')=>`<div class="card ${cls}"><div class="card-body">${heading?`<h5 class="card-title mb-3">${heading}</h5>`:''}${body}</div></div>`;
 const link=i=>'opportunity.html?id='+i.id;
+// a link taken from a post: show where it really goes before anyone follows it
+const outside=(url,label,cls='')=>`<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+const host=url=>{try{return new URL(url).host}catch{return url}};
+const from=i=>i.source_url?` · from ${i.source_author?'@'+esc(i.source_author):'Instagram'} (${outside(i.source_url,'view post')})`:'';
 
 const row=i=>`<a class="dx-row" href="${link(i)}"><span class="dx-stripe" style="background:${HEX[i.stage]}"></span>
  <span class="dx-main"><span class="d-block fw-semibold text-body">${esc(i.title)}</span><span class="d-block text-muted small">${esc(i.organisation)} · ${esc(amount(i))}</span></span>
@@ -101,7 +106,7 @@ function dash(){
 }
 
 function inbox(){
- const cards=byDue(inboxItems()).map(i=>card('',`<div class="d-flex justify-content-between flex-wrap gap-2"><div><h5 class="mb-1"><a href="${link(i)}" class="text-body">${esc(i.title)}</a></h5><div class="text-muted">${esc(i.organisation)} · ${esc(amount(i))}</div></div><div>${dueBadge(i.deadline)} ${fitBadge(i)}</div></div>
+ const cards=byDue(inboxItems()).map(i=>card('',`<div class="d-flex justify-content-between flex-wrap gap-2"><div><h5 class="mb-1"><a href="${link(i)}" class="text-body">${esc(i.title)}</a></h5><div class="text-muted">${esc(i.organisation)} · ${esc(amount(i))}${from(i)}</div></div><div>${dueBadge(i.deadline)} ${fitBadge(i)}</div></div>
   ${i.summary||i.fit_reason?`<div class="fd-ai my-3">${i.summary?`<div><b>Summary:</b> ${esc(i.summary)}</div>`:''}${i.fit_reason?`<div class="mt-1"><b>Why it fits:</b> ${esc(i.fit_reason)}</div>`:''}</div>`:'<div class="my-3"></div>'}
   ${canWrite()?`<button type="button" class="btn btn-primary me-2" data-add="${i.id}"><i class="bx bx-plus me-1"></i>Add to pipeline</button><button type="button" class="btn btn-light" data-dismiss="${i.id}">Dismiss</button>`:''}`)).join('');
  const gone=ALL.filter(i=>i.stage==='Dismissed');
@@ -134,8 +139,9 @@ function pipeline(){
 function about(i){
  const part=(label,value)=>value?`<h6 class="mt-3 mb-1">${label}</h6><p class="mb-0 fd-pre">${esc(value)}</p>`:'';
  const terms=i.eligibility?.length?`<h6 class="mt-3 mb-1">Eligibility</h6><ul class="mb-0">${i.eligibility.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:'';
- const site=i.application_url?`<a class="btn btn-soft-primary mt-3" href="${esc(i.application_url)}" target="_blank" rel="noopener noreferrer">Open application page</a>`:'';
- const body=part('Summary',i.summary)+part('Description',i.description)+part('Why it fits',i.fit_reason)+terms+site;
+ const site=i.application_url?`<div class="mt-3">${outside(i.application_url,'Open application page','btn btn-soft-primary')}<div class="small text-muted mt-1">Goes to <b>${esc(host(i.application_url))}</b>. Check it is the real organiser before you enter anything.</div><div class="small text-muted text-break">${esc(i.application_url)}</div></div>`:'';
+ const post=i.source_url?`<p class="mt-3 mb-0">${outside(i.source_url,'View the Instagram post')}</p>`:'';
+ const body=part('Summary',i.summary)+part(i.source_url?'Post text':'Description',i.description)+part('Why it fits',i.fit_reason)+terms+site+post;
  return body?card('About',body):'';
 }
 function detail(){
@@ -181,7 +187,63 @@ function calendar(){
   <div class="col-xl-9 order-1 order-xl-2">${card('',(items.some(i=>i.deadline)?'':empty('No deadlines yet.'))+'<div id="calendar"></div>')}</div></div>`;
 }
 
-const settings=()=>title('Settings','Instagram accounts to watch and the filters Claude uses')+card('',empty('Coming in a later phase.'));
+// Settings: what to watch, who the founder is, and how much to spend.
+const isOwner=()=>ME.role==='owner';
+const HOURS={0:'Off (only "Run now")',6:'Every 6 hours',12:'Every 12 hours',24:'Once a day',72:'Every 3 days',168:'Once a week'};
+function collectStatus(){
+ const c=COLLECT,last=c.runs[0],going=last?.status==='running';
+ const key=(ok,name)=>`<li>${badge(ok?'Set':'Missing',ok?'success':'warning')} <code>${name}</code></li>`;
+ const tone={done:'success',running:'info',problems:'warning',failed:'danger',stopped:'secondary'};
+ const runs=c.runs.map(r=>`<li class="list-group-item px-0"><div class="d-flex justify-content-between gap-2"><span>${new Date(r.started_at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</span>${badge(r.status,tone[r.status])}</div><div class="small text-muted">${plural(r.new_posts,'new post')}, ${r.added} added to Inbox</div>${r.message?`<div class="small fd-pre">${esc(r.message)}</div>`:''}</li>`).join('');
+ return `<ul class="list-unstyled mb-2">${key(c.apify,'APIFY_TOKEN')}${key(c.anthropic,'ANTHROPIC_API_KEY')}</ul>
+ ${c.apify&&c.anthropic?'':'<p class="small text-muted">Set the missing keys in your server variables (Railway), then restart. They are never typed into this page.</p>'}
+ <p class="mb-2">Claude cost today: <b>US$ ${c.spentTodayUsd.toFixed(4)}</b></p>
+ ${c.waiting?`<p class="small text-muted mb-2">${plural(c.waiting,'post is','posts are')} waiting to be read.</p>`:''}
+ ${isOwner()?`<button type="button" class="btn btn-primary me-2" id="run-now" ${going||!c.apify||!c.anthropic?'disabled':''}>${going?'Running…':'Run now'}</button>${c.failed?`<button type="button" class="btn btn-light" id="run-again">Retry ${plural(c.failed,'failed post')}</button>`:''}`:''}
+ <ul class="list-group list-group-flush mt-3">${runs||'<li class="list-group-item px-0 fd-empty">No runs yet.</li>'}</ul>`;
+}
+function settings(){
+ const s=SETTINGS,off=isOwner()?'':'disabled';
+ const list=SOURCES.map(x=>{const name=(x.kind==='hashtag'?'#':'@')+esc(x.value);return `<li class="list-group-item d-flex align-items-center gap-2 px-0"><span class="flex-grow-1 text-break">${name}</span><div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="src${x.id}" data-watch="${x.id}" aria-label="Watch ${name}" ${x.active?'checked':''} ${off}></div>${isOwner()?`<button type="button" class="btn btn-sm btn-light" data-del-source="${x.id}" data-name="${name}" aria-label="Remove ${name}"><i class="bx bx-trash"></i></button>`:''}</li>`}).join('')||'<li class="list-group-item px-0 fd-empty">Nothing is watched yet.</li>';
+ const add=isOwner()?`<form class="d-flex flex-wrap gap-2 mt-3" id="source-form"><select class="form-select w-auto" id="source-kind" data-keep aria-label="Kind"><option value="account">Account</option><option value="hashtag">Hashtag</option></select><input class="form-control flex-grow-1 w-auto" id="source-name" data-keep maxlength="101" placeholder="Name, without @ or #" aria-label="Account or hashtag name" required><button class="btn btn-primary">Add</button></form>`:'';
+ const num=(name,label,extra)=>`<div class="col-sm-6 mb-3"><label class="form-label" for="s-${name}">${label}</label><input class="form-control" type="number" id="s-${name}" name="${name}" value="${s[name]}" data-keep ${extra} ${off}></div>`;
+ const select=(name,label,options)=>`<div class="col-sm-6 mb-3"><label class="form-label" for="s-${name}">${label}</label><select class="form-select" id="s-${name}" name="${name}" data-keep ${off}>${options.map(([v,text])=>`<option value="${v}" ${String(v)===String(s[name])?'selected':''}>${esc(text)}</option>`).join('')}</select></div>`;
+ const hours=Object.entries({...HOURS,...(HOURS[s.intervalHours]?{}:{[s.intervalHours]:`Every ${s.intervalHours} hours`})});
+ const form=`<form id="settings-form" novalidate><label class="form-label" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="6" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><p class="small text-muted">Claude judges how well each opportunity fits this. Add what you build, where you are registered, your stage and team, and your other ventures.</p>
+  <div class="row">${select('intervalHours','Collect automatically',hours)}${num('runsPerDay','Most runs in a day','min="1" max="24"')}${select('model','Claude model',s.models.map(m=>[m.id,m.label]))}${num('postsPerSource','Posts per account or hashtag','min="1" max="50"')}${num('maxAgeDays','Look back (days)','min="1" max="90"')}${num('dailyCapUsd','Daily Claude limit (US$)','min="0" max="100" step="0.1"')}</div>
+  <p class="small text-muted">Apify charges for each post: at most ${s.runsPerDay} runs × ${plural(SOURCES.filter(x=>x.active).length,'watched source')} × ${s.postsPerSource} posts = ${s.runsPerDay*SOURCES.filter(x=>x.active).length*s.postsPerSource} posts a day.</p>
+  ${isOwner()?'<button class="btn btn-primary">Save settings</button>':'<p class="text-muted mb-0">Only an owner can change these.</p>'}</form>`;
+ return title('Settings','What to watch on Instagram, and how Claude reads it')+`<div class="row"><div class="col-xl-7">${card('Watched on Instagram',`<p class="text-muted small">Public accounts and hashtags only.</p><ul class="list-group list-group-flush">${list}</ul>${add}`)}${card('Claude',form)}</div>
+  <div class="col-xl-5">${card('Collection',`<div id="ingest-status">${collectStatus()}</div>`)}</div></div>`;
+}
+let poll;
+function wireStatus(){
+ const run=again=>act(()=>api('POST','api/ingest/run',{retryFailed:again}),'Collection started','info');
+ if($('#run-now'))$('#run-now').onclick=()=>run(false);
+ if($('#run-again'))$('#run-again').onclick=()=>run(true);
+ // while a run is going, only this box is refreshed, so typing elsewhere is not disturbed
+ clearTimeout(poll);
+ if(COLLECT.runs[0]?.status==='running')poll=setTimeout(async()=>{
+  try{COLLECT=await api('GET','api/ingest')}catch(e){console.warn(e.message)}
+  $('#ingest-status').innerHTML=collectStatus();wireStatus();
+ },3000);
+}
+function settingsWidgets(){
+ wireStatus();
+ document.querySelectorAll('[data-watch]').forEach(x=>x.onchange=()=>act(()=>api('PATCH','api/sources/'+x.dataset.watch,{active:x.checked}),'Saved'));
+ document.querySelectorAll('[data-del-source]').forEach(x=>x.onclick=()=>confirmDelete('Stop watching?',x.dataset.name+' will be removed from the list.','api/sources/'+x.dataset.delSource));
+ if($('#source-form'))$('#source-form').onsubmit=async e=>{
+  e.preventDefault();
+  try{await api('POST','api/sources',{kind:$('#source-kind').value,value:$('#source-name').value});$('#source-name').value='';await refresh();toast('Added')}
+  catch(x){toast(x.message,'error')}
+ };
+ $('#settings-form').onsubmit=e=>{
+  e.preventDefault();
+  const data=Object.fromEntries(new FormData(e.target));
+  for(const k of ['runsPerDay','intervalHours','postsPerSource','maxAgeDays','dailyCapUsd'])data[k]=data[k]===''?null:Number(data[k]);
+  act(()=>api('PUT','api/settings',data),'Settings saved');
+ };
+}
 const PAGES={dash,inbox,pipeline,opportunity:detail,calendar,docs,search,settings};
 
 // Toasts and dialogs, as in BRELA Desk.
@@ -342,6 +404,7 @@ function draw(){
   dialog('Dismiss this opportunity?',`<p class="mb-0">${esc(o.title)} will be removed from your Inbox. You can restore it later.</p>`,'Dismiss',async()=>{await change(o.id,{stage:'Dismissed'});await refresh();toast('Dismissed','info')},true)});
  el.querySelectorAll('[data-new]').forEach(x=>x.onclick=newOpportunity);
  uploader();wireFiles();
+ if(el.dataset.page==='settings')settingsWidgets();
  if(el.dataset.page==='calendar')bigCalendar();
  if(el.dataset.page==='pipeline')board();
  if(el.dataset.page==='opportunity')opportunityWidgets();

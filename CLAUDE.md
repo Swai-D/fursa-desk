@@ -13,3 +13,6 @@
 - Every API route sits behind `signedIn` and checks a permission with `allow()` from `auth.js`.
 - Save a change and its audit row in one transaction (`logged()` or `tx()` in `db.js`). Use `$1` parameters, never string-built values.
 - Tests need `TEST_DATABASE_URL`, a throwaway database. They erase it.
+- Posts and Claude's answers are untrusted: validate with `checked()` in `ingest/analyse.js`, escape in the page, and fetch pictures only from Instagram's picture hosts.
+- Every paid call must respect the daily limit and be recorded in `ai_usage`. Tests use local stand-ins for Apify and the Claude API, never the real ones.
+- New opportunities from automation enter through `inbox.js`, always as `Inbox`.
