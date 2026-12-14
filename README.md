@@ -73,7 +73,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Opportunity | Checklist, stage, deadline, notes, document upload | flatpickr, Dropzone |
 | Calendar | Month and list views of deadlines | apps-calendar, FullCalendar |
 | Documents | Reusable files: upload, download, delete | Dropzone |
-| Search | Every opportunity by name or organisation, from the top bar | |
+| Search | Large centred top bar with suggestions (arrows, Enter), and a results page | BRELA Desk universal search |
 | Settings | Placeholder until Phase 4 | |
 
 ## Roadmap

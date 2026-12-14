@@ -7,12 +7,12 @@ document.getElementById('page-topbar').innerHTML = `
       <a href="index.html" class="logo logo-light"><span class="logo-sm"><img src="assets/images/logo-sm.svg" alt="" height="30"></span><span class="logo-lg"><img src="assets/images/logo-sm.svg" alt="" height="24"> <span class="logo-txt">Fursa Desk</span></span></a>
     </div>
     <button type="button" class="btn btn-sm px-3 font-size-16 header-item" id="vertical-menu-btn" aria-label="Toggle menu"><i class="fa fa-fw fa-bars"></i></button>
-    <form class="app-search d-none d-sm-block" action="search.html" method="get" role="search">
-      <div class="position-relative"><input type="search" class="form-control" name="q" maxlength="100" placeholder="Search opportunities" aria-label="Search opportunities"><button class="btn btn-primary" type="submit" aria-label="Search"><i class="bx bx-search-alt align-middle"></i></button></div>
+    <form class="app-search d-none d-sm-block" action="search.html" method="get" role="search" id="uniSearch">
+      <div class="position-relative"><input type="search" class="form-control" name="q" maxlength="100" placeholder="Search opportunities by name or organisation..." aria-label="Search opportunities" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="us-box" aria-autocomplete="list"><button class="btn btn-primary" type="submit" aria-label="Search"><i class="bx bx-search-alt align-middle"></i></button><div class="us-box" id="us-box" role="listbox" aria-label="Suggestions"></div></div>
     </form>
-    <a href="search.html" class="btn header-item d-inline-flex align-items-center d-sm-none" aria-label="Search"><i class="bx bx-search-alt font-size-20"></i></a>
   </div>
   <div class="d-flex align-items-center">
+    <a href="search.html" class="btn header-item us-mob align-items-center" aria-label="Search"><i class="bx bx-search-alt font-size-20"></i></a>
     <div class="dropdown d-inline-block">
       <button type="button" class="btn header-item bg-light-subtle border-start border-end d-flex align-items-center" data-bs-toggle="dropdown" aria-label="Account menu">
         <span class="header-profile-user rounded-circle d-inline-flex align-items-center justify-content-center bg-primary-subtle text-primary fw-semibold" id="me-initial" aria-hidden="true"></span>

@@ -197,11 +197,23 @@ test('documents: upload, download and delete, on an opportunity and in the libra
 
 test('search finds any stage, from the top bar and on a phone',async()=>{
  const {page,errors,ctx}=await open('index.html');
- await page.getByLabel('Search opportunities').fill('pitch');
- await page.getByLabel('Search opportunities').press('Enter');
- await page.waitForURL('**/search.html?q=pitch');
- await page.locator('.dx-row',{hasText:'Sample: Pitch day'}).waitFor();
- assert.strictEqual(await page.locator('.dx-row').count(),1);
+ const input=page.getByLabel('Search opportunities'),box=await page.locator('#uniSearch').boundingBox();
+ assert.ok(box.width>=500,'the search bar is large');
+ assert.ok(Math.abs(box.x+box.width/2-1366/2)<120,'the search bar is near the middle');
+ await input.fill('pitch');
+ await page.getByRole('option',{name:/Pitch day/}).waitFor();
+ await input.press('ArrowDown');await input.press('Enter');
+ await page.waitForURL('**/opportunity.html?id=6');
+ await input.fill('sample');
+ await page.locator('#us-box .us-item').first().waitFor();
+ assert.strictEqual(await page.locator('#us-box .us-item').count(),6);
+ await input.press('Escape');
+ assert.strictEqual(await page.locator('#us-box .us-item').count(),0);
+ await input.press('Enter');
+ await page.waitForURL('**/search.html?q=sample');
+ await page.locator('.dx-row').nth(5).waitFor();
+ await input.fill('nothing-like-this');
+ await page.locator('.us-empty').waitFor();
  assert.deepStrictEqual(errors,[]);
  await ctx.close();
  const phone=await open('index.html','phone');
@@ -254,6 +266,17 @@ test('a viewer can read but sees no way to change anything',async()=>{
   assert.deepStrictEqual(errors,[],url);
   await ctx.close();
  }
+});
+
+test('messages can be closed, and a delete question is a centred box with an icon',async()=>{
+ const {page,errors,ctx}=await open('inbox.html');
+ await page.locator('[data-dismiss="6"]').click();
+ await page.locator('.modal.show .confirm-box.danger .confirm-ico').waitFor();
+ await page.locator('.modal.show').getByRole('button',{name:'Dismiss',exact:true}).click();
+ await page.getByRole('button',{name:'Close message'}).click();
+ await page.locator('.btoast').waitFor({state:'detached'});
+ assert.deepStrictEqual(errors,[]);
+ await ctx.close();
 });
 
 const signedOut={cookies:[],origins:[]};
