@@ -197,6 +197,19 @@ test('a long emoji file name is saved together with its audit row',async()=>{
  assert.strictEqual((await sql("SELECT 1 FROM audit_log WHERE entity='document' AND entity_id=$1",[r.data.id])).length,1);
 });
 
+test('leaving the Inbox turns the eligibility list into a checklist, once',async()=>{
+ const o=(await owner.post('api/opportunities',{title:'Sample: From inbox',organisation:'Sample Org',stage:'Inbox',eligibility:['First','Second']})).data;
+ const labels=async()=>(await owner.get('api/opportunities/'+o.id)).data.checklist.map(c=>c.label);
+ await owner.patch('api/opportunities/'+o.id,{stage:'Dismissed'});
+ assert.deepStrictEqual(await labels(),[]);
+ await owner.patch('api/opportunities/'+o.id,{stage:'Inbox'});
+ await owner.patch('api/opportunities/'+o.id,{stage:'Reviewing'});
+ assert.deepStrictEqual(await labels(),['First','Second']);
+ await owner.patch('api/opportunities/'+o.id,{stage:'Inbox'});
+ await owner.patch('api/opportunities/'+o.id,{stage:'Reviewing'});
+ assert.deepStrictEqual(await labels(),['First','Second']);
+});
+
 test('deleting an opportunity removes its parts, and the audit log tells who did what',async()=>{
  assert.strictEqual((await owner.del('api/opportunities/'+oppId)).status,200);
  assert.strictEqual((await sql('SELECT 1 FROM checklist_items WHERE opportunity_id=$1',[oppId])).length,0);

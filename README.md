@@ -5,7 +5,7 @@ Opportunity tracker for founders: find funding and competition opportunities on 
 **Stack (same as BRELA Desk):** Node.js + Express, PostgreSQL, the Dason (Bootstrap 5) template in `public/`. No build step.
 
 ## Status
-Phase 2 (backend) is in place: sign-in, roles, audit log and a REST API on PostgreSQL. **The pages still show sample data kept in your browser.** Phase 3 connects them to the API. There is no Instagram ingestion or Claude drafting yet.
+Phase 3 is in place: the pages read and save real data in PostgreSQL, behind sign-in. There is no Instagram ingestion or Claude drafting yet, so you add opportunities yourself with **New opportunity**. A new installation starts empty.
 
 ## Run it on your computer
 You need Node 20.6 or newer and PostgreSQL (or Docker).
@@ -61,25 +61,25 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Sign-in | `POST /api/login`, `/api/logout`, `GET /api/me`, `POST /api/me/password`, `/api/session/lock`, `/api/session/activity` |
 | Opportunities | `GET, POST /api/opportunities`, `GET, PATCH, DELETE /api/opportunities/:id` |
 | Checklist and notes | `POST /api/opportunities/:id/checklist` or `/notes`, `PATCH, DELETE /api/checklist/:id` or `/api/notes/:id` |
-| Documents | `GET, POST /api/documents`, `GET /api/documents/:id/download`, `DELETE /api/documents/:id` |
+| Documents | `GET, POST /api/documents`, `GET` (download), `DELETE /api/documents/:id` |
 | Owner only | `/api/sources`, `/api/users`, `GET /api/audit` |
 
 ## Pages
-| Page | What it does now | Dason reference |
+| Page | What it does | Dason reference |
 |---|---|---|
 | Dashboard | Stat cards, pipeline bar, Needs attention, Inbox preview, New opportunity | BRELA Desk dashboard |
-| Inbox | Add to pipeline, or dismiss after a confirmation | |
-| Pipeline | Drag a card, or use its menu, to change stage; search and filter by deadline | BRELA Desk case board |
-| Opportunity | Checklist, stage, deadline, notes, file drop area (files are listed, not saved) | flatpickr, Dropzone |
+| Inbox | Add to pipeline (eligibility points become the checklist), dismiss, restore | |
+| Pipeline | Drag a card, or use its menu, to change stage; filter by text and deadline | BRELA Desk case board |
+| Opportunity | Checklist, stage, deadline, notes, document upload | flatpickr, Dropzone |
 | Calendar | Month and list views of deadlines | apps-calendar, FullCalendar |
-| Documents, Settings | Placeholders | |
-
-Search and "Ask Claude to draft" are switched off until later phases.
+| Documents | Reusable files: upload, download, delete | Dropzone |
+| Search | Every opportunity by name or organisation, from the top bar | |
+| Settings | Placeholder until Phase 4 | |
 
 ## Roadmap
 1. UI fidelity
-2. Backend: Express + PostgreSQL on Railway, login, roles, audit log, API (this)
-3. Connect the UI to the API
+2. Backend: Express + PostgreSQL on Railway, login, roles, audit log, API
+3. Connect the UI to the API (this)
 4. Instagram ingestion (Apify) and Claude analysis into the Inbox
 5. Claude drafts applications; you review and submit
 6. Hardening: reminders, backups, security checks

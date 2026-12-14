@@ -4,6 +4,9 @@
 .fd-ai{background:var(--bs-primary-bg-subtle,#e7eafc);border-radius:6px;padding:10px 12px}
 .fd-empty{color:#74788d;text-align:center;padding:28px 0}
 .fd-fit{font-weight:600}
+.fd-pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.btoast.error{border-left-color:#f46a6a}
+.btoast.error i{color:#f46a6a}
 .fc .fd-event .fc-event-title{white-space:normal}
 .fc .fd-event .fc-event-main{color:inherit}
 .fc .fc-toolbar{flex-wrap:wrap;gap:8px}

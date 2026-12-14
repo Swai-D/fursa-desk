@@ -1,145 +1,195 @@
-// Fursa Desk prototype. Sample data lives in localStorage; the backend replaces it in a later phase.
+// Fursa Desk pages. All data comes from the API; nothing is kept in the browser.
 (function(){
-const STAGES=['Reviewing','Applying','Submitted','Won','Rejected'];
-const TONE={Reviewing:'info',Applying:'warning',Submitted:'primary',Won:'success',Rejected:'danger'};
-const KEY='fursa.v3';
-const HEX={Reviewing:'#50a5f1',Applying:'#f1b44c',Submitted:'#556ee6',Won:'#34c38f',Rejected:'#f46a6a'};
+const STAGES=['Reviewing','Applying','Submitted','Won','Rejected']; // the board; Inbox and Dismissed live on the Inbox page
+const TONE={Inbox:'secondary',Reviewing:'info',Applying:'warning',Submitted:'primary',Won:'success',Rejected:'danger',Dismissed:'secondary'};
+const HEX={Inbox:'#74788d',Reviewing:'#50a5f1',Applying:'#f1b44c',Submitted:'#556ee6',Won:'#34c38f',Rejected:'#f46a6a',Dismissed:'#adb5bd'};
 const SOON=14; // a deadline this many days away, or closer, needs attention
 
 // Dates are plain "YYYY-MM-DD" strings read as local days, never as UTC.
 const pad=n=>String(n).padStart(2,'0');
 const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const toDate=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
-const day=n=>{const d=new Date();d.setDate(d.getDate()+n);return iso(d)};
 const left=s=>Math.round((toDate(s)-toDate(iso(new Date())))/864e5);
-const fmt=s=>toDate(s).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
-
-const seed=()=>({items:[
- {id:1,name:'Sample: Tanzania IndabaX 2026 Startup-Developer Challenge',org:'IndabaX Tanzania',due:day(7),stage:'Submitted',amount:'Exhibition slot',fit:92,checks:[['Startup paired with a developer',1],['Working prototype',1],['Based in Tanzania',1]],notes:'Paired with Agrismart. Track B exhibition.'},
- {id:2,name:'Sample: Africa Youth Tech Grant',org:'Sample Foundation',due:day(34),stage:'Applying',amount:'USD 25,000',fit:81,checks:[['Founder under 35',1],['Registered company',0],['Africa-focused product',1]],notes:'Needs company registration certificate and a 2-minute pitch video.'},
- {id:3,name:'Sample: East Africa Agritech Accelerator',org:'Sample Accelerator',due:day(52),stage:'Reviewing',amount:'USD 10,000 + mentorship',fit:74,checks:[['Agriculture focus',0],['Pre-seed or seed stage',0],['Team of 2 or more',0]],notes:''},
- {id:4,name:'Sample: Women in Green Business Award',org:'Sample Climate Fund',due:day(9),stage:'Reviewing',amount:'USD 5,000',fit:68,checks:[['Eco-friendly product',0],['Woman-led',0],['Idea proven elsewhere in Africa',0]],notes:''}],
- inbox:[
- {id:101,name:'Sample: Digital Innovation Challenge 2027',org:'Sample Telco',due:day(60),amount:'TZS 20,000,000',fit:86,src:'@sample_innovation_tz',summary:'Open to Tanzanian tech startups building financial inclusion tools. Apply online with a pitch deck and demo link.',why:'Matches Odessa Lab (software, Tanzania) and the deadline is comfortable.'},
- {id:102,name:'Sample: Youth Entrepreneurs Pitch Day',org:'Sample Youth Council',due:day(10),amount:'Seed grant + training',fit:63,src:'@sample_youth_hub',summary:'Pitch event for youth-led businesses in Dar es Salaam. Register by form; finalists pitch live.',why:'Good location fit, but the prize is small and the deadline is close.'}]});
-
-let S;
-try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!S||!Array.isArray(S.items)||!Array.isArray(S.inbox))S=seed();
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const fmtDay=d=>d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+const fmt=s=>s?fmtDay(toDate(s)):'no deadline';
+const size=n=>n<1024?n+' B':n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';
+const amount=o=>o.amount!=null?`${o.currency||''} ${Number(o.amount).toLocaleString('en-US')}`.trim()+(o.amount_note?' · '+o.amount_note:''):o.amount_note||'Amount not stated';
 
 const $=s=>document.querySelector(s);
-const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const param=()=>+new URLSearchParams(location.search).get('id');
-const find=id=>S.items.find(x=>x.id===id);
-const byDue=list=>[...list].sort((a,b)=>a.due.localeCompare(b.due));
-const active=()=>byDue(S.items.filter(i=>['Reviewing','Applying'].includes(i.stage)));
+const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const query=name=>new URLSearchParams(location.search).get(name)||'';
+
+// What the current page needs, as last read from the server.
+let ME,ALL=[],ONE=null,FILES=[],FOUND=[];
+const canWrite=()=>ME.role!=='viewer';
+const mineOrOwner=userId=>canWrite()&&(ME.role==='owner'||userId===ME.id);
+
+async function api(method,url,body){
+ const form=body instanceof FormData;
+ let res;
+ try{res=await fetch(url,{method,headers:body&&!form?{'Content-Type':'application/json'}:{},body:body&&!form?JSON.stringify(body):body})}
+ catch(e){throw new Error('Cannot reach the server. Check your connection and try again.')}
+ const data=await res.json().catch(()=>({}));
+ if(res.status===401||data.code==='PASSWORD_CHANGE_REQUIRED'){location.href='login.html';return new Promise(()=>{})}
+ if(!res.ok)throw Object.assign(new Error(data.error||'The server could not complete the request. Try again.'),{status:res.status});
+ return data;
+}
+async function everything(search=''){
+ const list=[];
+ for(;;){
+  const {total,items}=await api('GET',`api/opportunities?limit=200&offset=${list.length}${search?'&q='+encodeURIComponent(search):''}`);
+  list.push(...items);
+  if(!items.length||list.length>=total)return list;
+ }
+}
+async function load(){
+ const page=$('#page').dataset.page;
+ ME=ME||await api('GET','api/me');
+ ALL=await everything();
+ if(page==='opportunity')ONE=await api('GET','api/opportunities/'+encodeURIComponent(query('id'))).catch(e=>{if([400,404].includes(e.status))return null;throw e});
+ if(page==='docs')FILES=await api('GET','api/documents?library=1');
+ if(page==='search')FOUND=query('q').trim()?await everything(query('q').trim()):[];
+}
+
+const inboxItems=()=>ALL.filter(i=>i.stage==='Inbox');
+const boardItems=()=>ALL.filter(i=>STAGES.includes(i.stage));
+// soonest first; no deadline goes last
+const byDue=list=>[...list].sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||a.id-b.id);
 const badge=(text,tone)=>`<span class="badge bg-${tone}-subtle text-${tone}">${text}</span>`;
-const dueBadge=d=>{const n=left(d);return badge(n<0?'Closed':n===0?'Due today':n===1?'1 day left':n+' days left',n<0?'secondary':n<=14?'danger':n<=30?'warning':'success')};
+const dueBadge=d=>{if(!d)return badge('No deadline','secondary');const n=left(d);return badge(n<0?'Closed':n===0?'Due today':n===1?'1 day left':n+' days left',n<0?'secondary':n<=14?'danger':n<=30?'warning':'success')};
 const stageBadge=s=>badge(s,TONE[s]);
 // Only opportunities not yet submitted can be closing or overdue.
-const open=i=>['Reviewing','Applying'].includes(i.stage);
-const closing=i=>open(i)&&left(i.due)>=0&&left(i.due)<=SOON;
-const overdue=i=>open(i)&&left(i.due)<0;
+// Only opportunities not yet submitted can be closing or overdue.
+const live=i=>['Reviewing','Applying'].includes(i.stage)&&!!i.deadline;
+const closing=i=>live(i)&&left(i.deadline)>=0&&left(i.deadline)<=SOON;
+const overdue=i=>live(i)&&left(i.deadline)<0;
 const plural=(n,word,many=word+'s')=>`${n} ${n===1?word:many}`;
-const fitBadge=i=>i.fit==null?'':badge('Fit '+i.fit+'%','primary');
+const fitBadge=i=>i.fit_score==null?'':badge('Fit '+i.fit_score+'%','primary');
 const empty=(text,action='')=>`<div class="fd-empty">${text}${action?`<div class="mt-3">${action}</div>`:''}</div>`;
 
 // Page header: title, one line of context and the page's main action (as in BRELA Desk).
 const title=(h,sub,action='')=>`<div class="row"><div class="col-12"><div class="page-title-box d-sm-flex align-items-center justify-content-between gap-3">
  <div><h4 class="mb-1 font-size-18">${h}</h4><p class="text-muted mb-2 mb-sm-0">${sub}</p></div><div class="flex-shrink-0">${action}</div></div></div></div>`;
-const newButton='<button type="button" class="btn btn-primary" data-new><i class="bx bx-plus me-1"></i>New opportunity</button>';
+const newButton=()=>canWrite()?'<button type="button" class="btn btn-primary" data-new><i class="bx bx-plus me-1"></i>New opportunity</button>':'';
 const card=(heading,body,cls='')=>`<div class="card ${cls}"><div class="card-body">${heading?`<h5 class="card-title mb-3">${heading}</h5>`:''}${body}</div></div>`;
+const link=i=>'opportunity.html?id='+i.id;
 
-const row=i=>`<a class="dx-row" href="opportunity.html?id=${i.id}"><span class="dx-stripe" style="background:${HEX[i.stage]}"></span>
- <span class="dx-main"><span class="d-block fw-semibold text-body">${esc(i.name)}</span><span class="d-block text-muted small">${esc(i.org)} · ${esc(i.amount)}</span></span>
- <span class="dx-end">${stageBadge(i.stage)}<span class="dx-due ${left(i.due)<0?'late':'now'}">${left(i.due)<0?'Deadline passed':left(i.due)===0?'Due today':plural(left(i.due),'day')+' left'}</span></span></a>`;
+const row=i=>`<a class="dx-row" href="${link(i)}"><span class="dx-stripe" style="background:${HEX[i.stage]}"></span>
+ <span class="dx-main"><span class="d-block fw-semibold text-body">${esc(i.title)}</span><span class="d-block text-muted small">${esc(i.organisation)} · ${esc(amount(i))}</span></span>
+ <span class="dx-end">${stageBadge(i.stage)}<span class="dx-due ${i.deadline&&left(i.deadline)<0?'late':'now'}">${!i.deadline?'No deadline':left(i.deadline)<0?'Deadline passed':left(i.deadline)===0?'Due today':plural(left(i.deadline),'day')+' left'}</span></span></a>`;
 
 function dash(){
- const count=s=>S.items.filter(i=>i.stage===s).length;
- const total=S.items.length+S.inbox.length;
- const attention=byDue(S.items.filter(i=>closing(i)||overdue(i)));
- const soon=S.items.filter(closing).length,late=S.items.filter(overdue).length;
+ const items=boardItems(),waiting=inboxItems();
+ const count=s=>items.filter(i=>i.stage===s).length;
+ const total=items.length+waiting.length;
+ const attention=byDue(items.filter(i=>closing(i)||overdue(i)));
+ const soon=items.filter(closing).length,late=items.filter(overdue).length;
  const stat=(label,n,note,icon,tone,href)=>{const pct=total?Math.round(n/total*100):0;return `<div class="col-6 col-md-4 col-xl"><div class="card dx-kpi mb-0 ${label==='Closing soon'&&n?'dx-alert':''}"><div class="card-body">
   <div class="d-flex align-items-center justify-content-between mb-3"><span class="dx-ic bg-${tone}-subtle text-${tone}"><i class="bx ${icon}"></i></span><span class="small fw-semibold text-${tone}" title="Share of all opportunities">${pct}%</span></div>
   <div class="dx-num">${n}</div><a class="d-block fw-medium text-body stretched-link" href="${href}">${label}</a><div class="text-muted small">${note}</div>
   <div class="dx-meter bg-${tone}-subtle"><span class="bg-${tone}" style="width:${pct}%"></span></div></div></div></div>`};
- const bar=S.items.length?`<div class="dx-bar" role="img" aria-label="Opportunities by stage: ${STAGES.map(s=>`${s} ${count(s)}`).join(', ')}">${STAGES.filter(count).map(s=>`<span style="flex:${count(s)};background:${HEX[s]}" title="${s}: ${count(s)}"></span>`).join('')}</div>
-  <div class="dx-legend">${STAGES.map(s=>`<div class="dx-lg"><i style="background:${HEX[s]}"></i><div><div class="text-muted small">${s}</div><div><b>${count(s)}</b> <span class="text-muted small">${Math.round(count(s)/S.items.length*100)}%</span></div></div></div>`).join('')}</div>`:empty('No opportunities yet. Add one, or approve one from your Inbox.');
- const inbox=S.inbox.map(i=>`<li class="list-group-item d-flex justify-content-between align-items-start px-0 gap-2"><div><div class="fw-semibold">${esc(i.name)}</div><div class="text-muted small">${esc(i.src)}</div></div>${fitBadge(i)}</li>`).join('');
+ const bar=items.length?`<div class="dx-bar" role="img" aria-label="Opportunities by stage: ${STAGES.map(s=>`${s} ${count(s)}`).join(', ')}">${STAGES.filter(count).map(s=>`<span style="flex:${count(s)};background:${HEX[s]}" title="${s}: ${count(s)}"></span>`).join('')}</div>
+  <div class="dx-legend">${STAGES.map(s=>`<div class="dx-lg"><i style="background:${HEX[s]}"></i><div><div class="text-muted small">${s}</div><div><b>${count(s)}</b> <span class="text-muted small">${Math.round(count(s)/items.length*100)}%</span></div></div></div>`).join('')}</div>`:empty('No opportunities yet. Add one, or approve one from your Inbox.');
+ const inbox=byDue(waiting).slice(0,5).map(i=>`<li class="list-group-item d-flex justify-content-between align-items-start px-0 gap-2"><div><div class="fw-semibold">${esc(i.title)}</div><div class="text-muted small">${esc(i.organisation)}</div></div>${fitBadge(i)}</li>`).join('');
  const hour=new Date().getHours();
  const need=soon?`<span class="text-danger fw-semibold">${plural(soon,'deadline is','deadlines are')} close</span>`:late?`<span class="text-danger fw-semibold">${plural(late,'deadline has','deadlines have')} passed</span>`:'no deadlines are close';
- return title(`Good ${hour<12?'morning':hour<17?'afternoon':'evening'}, Davy`,`${new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${need}`,newButton)
- +`<div class="row g-3 mb-3">${stat('Inbox',S.inbox.length,'waiting for you','bx-envelope','primary','inbox.html')}${stat('Applying',count('Applying'),'being prepared','bx-edit','warning','pipeline.html')}${stat('Submitted',count('Submitted'),'waiting for a result','bx-send','info','pipeline.html')}${stat('Closing soon',soon,`${SOON} days or less`,'bx-alarm-exclamation','danger','pipeline.html?show=soon')}${stat('Won',count('Won'),'successful','bx-check-circle','success','pipeline.html')}</div>
+ return title(`Good ${hour<12?'morning':hour<17?'afternoon':'evening'}, ${esc(ME.name.split(' ')[0])}`,`${new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${need}`,newButton())
+ +`<div class="row g-3 mb-3">${stat('Inbox',waiting.length,'waiting for you','bx-envelope','primary','inbox.html')}${stat('Applying',count('Applying'),'being prepared','bx-edit','warning','pipeline.html')}${stat('Submitted',count('Submitted'),'waiting for a result','bx-send','info','pipeline.html')}${stat('Closing soon',soon,`${SOON} days or less`,'bx-alarm-exclamation','danger','pipeline.html?show=soon')}${stat('Won',count('Won'),'successful','bx-check-circle','success','pipeline.html')}</div>
  ${card('<span class="d-flex justify-content-between align-items-center">Pipeline <a href="pipeline.html" class="btn btn-sm btn-soft-primary">Open board</a></span>',bar)}
  <div class="row"><div class="col-xl-8">${card('Needs attention',`<p class="text-muted small">Not submitted yet, and closing within ${SOON} days or already closed</p>`+(attention.length?attention.map(row).join(''):empty('Nothing needs attention.')),'card-h-100')}</div>
  <div class="col-xl-4">${card('Waiting in Inbox',inbox?`<ul class="list-group list-group-flush">${inbox}</ul><a href="inbox.html" class="btn btn-primary mt-3">Review Inbox</a>`:empty('Inbox is clear. Claude will add new opportunities here.'),'card-h-100')}</div></div>`;
 }
 
 function inbox(){
- const cards=byDue(S.inbox).map(i=>card('',`<div class="d-flex justify-content-between flex-wrap gap-2"><div><h5 class="mb-1">${esc(i.name)}</h5><div class="text-muted">${esc(i.org)} · ${esc(i.amount)} · from ${esc(i.src)}</div></div><div>${dueBadge(i.due)} ${fitBadge(i)}</div></div>
-  <div class="fd-ai my-3"><div><b>Claude summary:</b> ${esc(i.summary)}</div><div class="mt-1"><b>Why it fits:</b> ${esc(i.why)}</div></div>
-  <button type="button" class="btn btn-primary me-2" data-add="${i.id}"><i class="bx bx-plus me-1"></i>Add to pipeline</button><button type="button" class="btn btn-light" data-dismiss="${i.id}">Dismiss</button>`)).join('');
- return title('Inbox','Opportunities Claude found. Add the good ones to your pipeline.')+(cards||card('',empty('Inbox is clear. New opportunities from Instagram will appear here.')));
+ const cards=byDue(inboxItems()).map(i=>card('',`<div class="d-flex justify-content-between flex-wrap gap-2"><div><h5 class="mb-1"><a href="${link(i)}" class="text-body">${esc(i.title)}</a></h5><div class="text-muted">${esc(i.organisation)} · ${esc(amount(i))}</div></div><div>${dueBadge(i.deadline)} ${fitBadge(i)}</div></div>
+  ${i.summary||i.fit_reason?`<div class="fd-ai my-3">${i.summary?`<div><b>Summary:</b> ${esc(i.summary)}</div>`:''}${i.fit_reason?`<div class="mt-1"><b>Why it fits:</b> ${esc(i.fit_reason)}</div>`:''}</div>`:'<div class="my-3"></div>'}
+  ${canWrite()?`<button type="button" class="btn btn-primary me-2" data-add="${i.id}"><i class="bx bx-plus me-1"></i>Add to pipeline</button><button type="button" class="btn btn-light" data-dismiss="${i.id}">Dismiss</button>`:''}`)).join('');
+ const gone=ALL.filter(i=>i.stage==='Dismissed');
+ const dismissed=gone.length?card('',`<details><summary class="fw-semibold">Dismissed (${gone.length})</summary><ul class="list-group list-group-flush mt-2">${gone.map(i=>`<li class="list-group-item d-flex justify-content-between align-items-center px-0 gap-2"><a href="${link(i)}" class="text-body">${esc(i.title)}</a>${canWrite()?`<button type="button" class="btn btn-sm btn-light" data-restore="${i.id}">Restore</button>`:''}</li>`).join('')}</ul></details>`):'';
+ return title('Inbox','New opportunities wait here. Add the good ones to your pipeline.')+(cards||card('',empty('Inbox is clear. New opportunities will appear here.')))+dismissed;
 }
 
 // Board as in BRELA Desk: coloured column tops, filters, a red edge on cards that need attention.
-const view={text:'',show:new URLSearchParams(location.search).get('show')==='soon'?'soon':'all'};
+const view={text:'',show:query('show')==='soon'?'soon':'all'};
 const SHOW={all:['All',()=>true],soon:['Closing soon',closing],late:['Overdue',overdue]};
 function columns(){
- const match=i=>SHOW[view.show][1](i)&&`${i.name} ${i.org}`.toLowerCase().includes(view.text.toLowerCase());
- const task=i=>{const done=i.checks.filter(c=>c[1]).length;return `<div class="task-box bd-card ${closing(i)||overdue(i)?'is-late':''}" data-id="${i.id}">
-  <div class="dropdown float-end"><button type="button" class="btn btn-link p-0 text-muted fd-move" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Move ${esc(i.name)}"><i class="mdi mdi-dots-vertical h5 m-0"></i></button>
-   <div class="dropdown-menu dropdown-menu-end"><h6 class="dropdown-header">Move to</h6>${STAGES.filter(s=>s!==i.stage).map(s=>`<button type="button" class="dropdown-item" data-move="${i.id}" data-to="${s}">${s}</button>`).join('')}</div></div>
-  <h5 class="font-size-14 mb-1"><a href="opportunity.html?id=${i.id}" class="bd-name">${esc(i.name)}</a></h5>
-  <p class="text-muted small mb-2">${esc(i.org)}</p><span class="bd-code">${esc(i.amount)}</span>
-  <div class="bd-foot">${i.checks.length?`<span class="small text-muted" title="Checklist">${done}/${i.checks.length} ready</span>`:''}<span class="ms-auto">${dueBadge(i.due)}</span></div></div>`};
- return STAGES.map(s=>{const all=byDue(S.items.filter(i=>i.stage===s)),list=all.filter(match),soon=all.filter(closing).length;
+ const match=i=>SHOW[view.show][1](i)&&`${i.title} ${i.organisation}`.toLowerCase().includes(view.text.toLowerCase());
+ const task=i=>`<div class="task-box bd-card ${closing(i)||overdue(i)?'is-late':''}" data-id="${i.id}">
+  ${canWrite()?`<div class="dropdown float-end"><button type="button" class="btn btn-link p-0 text-muted fd-move" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Move ${esc(i.title)}"><i class="mdi mdi-dots-vertical h5 m-0"></i></button>
+   <div class="dropdown-menu dropdown-menu-end"><h6 class="dropdown-header">Move to</h6>${STAGES.filter(s=>s!==i.stage).map(s=>`<button type="button" class="dropdown-item" data-move="${i.id}" data-to="${s}">${s}</button>`).join('')}</div></div>`:''}
+  <h5 class="font-size-14 mb-1"><a href="${link(i)}" class="bd-name">${esc(i.title)}</a></h5>
+  <p class="text-muted small mb-2">${esc(i.organisation)}</p><span class="bd-code">${esc(amount(i))}</span>
+  <div class="bd-foot">${i.checklist_total?`<span class="small text-muted" title="Checklist">${i.checklist_done}/${i.checklist_total} ready</span>`:''}<span class="ms-auto">${dueBadge(i.deadline)}</span></div></div>`;
+ return STAGES.map(s=>{const all=byDue(ALL.filter(i=>i.stage===s)),list=all.filter(match),soon=all.filter(closing).length;
   return `<section class="bd-col" aria-label="${s}"><div class="bd-head" style="border-top-color:${HEX[s]}"><span class="bd-dot" style="background:${HEX[s]}"></span><h4 class="fw-semibold flex-grow-1 font-size-14 mb-0">${s}</h4>${soon?`<span class="bd-late">${soon} closing</span>`:''}<span class="bd-n">${list.length}</span></div>
-  <div class="bd-drop fd-stack" data-stage="${s}">${list.map(task).join('')}<div class="bd-empty">${all.length&&!list.length?'No match':'Drop a card here'}</div></div></section>`}).join('');
+  <div class="bd-drop fd-stack" data-stage="${s}">${list.map(task).join('')}<div class="bd-empty">${all.length&&!list.length?'No match':canWrite()?'Drop a card here':'Nothing here'}</div></div></section>`}).join('');
 }
 function pipeline(){
- return title('Pipeline','Drag a card, or use its menu, to change the stage',newButton)
-  +`<div class="bd-bar"><input type="search" class="form-control" id="bd-search" placeholder="Search name or organisation" aria-label="Search the board" value="${esc(view.text)}">
+ return title('Pipeline',canWrite()?'Drag a card, or use its menu, to change the stage':'Every opportunity by stage',newButton())
+  +`<div class="bd-bar"><input type="search" class="form-control" id="bd-search" placeholder="Filter by name or organisation" aria-label="Filter the board" value="${esc(view.text)}">
    <div class="bd-seg" role="group" aria-label="Show">${Object.entries(SHOW).map(([k,[label]])=>`<button type="button" data-show="${k}" aria-pressed="${k===view.show}">${label}</button>`).join('')}</div></div>
   <div class="bd-board">${columns()}</div>`;
 }
 
+function about(i){
+ const part=(label,value)=>value?`<h6 class="mt-3 mb-1">${label}</h6><p class="mb-0 fd-pre">${esc(value)}</p>`:'';
+ const terms=i.eligibility?.length?`<h6 class="mt-3 mb-1">Eligibility</h6><ul class="mb-0">${i.eligibility.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:'';
+ const site=i.application_url?`<a class="btn btn-soft-primary mt-3" href="${esc(i.application_url)}" target="_blank" rel="noopener noreferrer">Open application page</a>`:'';
+ const body=part('Summary',i.summary)+part('Description',i.description)+part('Why it fits',i.fit_reason)+terms+site;
+ return body?card('About',body):'';
+}
 function detail(){
- const i=find(param());
+ const i=ONE,off=canWrite()?'':'disabled';
  if(!i)return title('Not found','This opportunity does not exist')+'<a href="pipeline.html" class="btn btn-primary">Back to pipeline</a>';
- const checks=i.checks.length?i.checks.map((c,k)=>`<div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="c${k}" data-chk="${k}" ${c[1]?'checked':''}><label class="form-check-label" for="c${k}">${esc(c[0])}</label></div>`).join(''):'<p class="text-muted mb-0">No requirements yet. Claude will take them from the call text in a later phase.</p>';
- return `<a href="pipeline.html" class="d-inline-block text-muted mb-2"><i class="bx bx-left-arrow-alt"></i> Pipeline</a>`
- +title(esc(i.name),`${esc(i.org)} · ${esc(i.amount)} · closes <span id="due-text">${fmt(i.due)}</span> <span id="due-badge">${dueBadge(i.due)}</span>`)
+ const checks=i.checklist.map(c=>`<div class="d-flex align-items-start gap-2 mb-2"><div class="form-check flex-grow-1 mb-0"><input class="form-check-input" type="checkbox" id="c${c.id}" data-chk="${c.id}" ${c.done?'checked':''} ${off}><label class="form-check-label" for="c${c.id}">${esc(c.label)}</label></div>${canWrite()?`<button type="button" class="btn btn-link p-0 text-muted" data-unchk="${c.id}" aria-label="Remove ${esc(c.label)}"><i class="bx bx-x font-size-18"></i></button>`:''}</div>`).join('')||'<p class="text-muted">No requirements yet.</p>';
+ const addCheck=canWrite()?`<form class="d-flex gap-2 mt-3" id="check-form"><input class="form-control" id="new-check" data-keep maxlength="300" placeholder="Add a requirement" aria-label="New requirement" required><button class="btn btn-light">Add</button></form>`:'';
+ const notes=i.notes.map(n=>`<div class="border-bottom pb-2 mb-2"><p class="mb-1 fd-pre">${esc(n.body)}</p><div class="d-flex gap-3 small text-muted"><span class="me-auto">${esc(n.author||'Removed user')} · ${fmtDay(new Date(n.created_at))}</span>${mineOrOwner(n.user_id)?`<button type="button" class="btn btn-link btn-sm p-0" data-edit-note="${n.id}">Edit</button><button type="button" class="btn btn-link btn-sm p-0 text-danger" data-del-note="${n.id}">Delete</button>`:''}</div></div>`).join('')||'<p class="text-muted">No notes yet.</p>';
+ const addNote=canWrite()?`<form id="note-form"><textarea class="form-control mb-2" id="new-note" data-keep rows="3" maxlength="10000" aria-label="New note" placeholder="Write a note" required></textarea><button class="btn btn-light">Add note</button></form>`:'';
+ const stages=['Inbox',...STAGES,'Dismissed'].filter(s=>s!=='Inbox'||i.stage==='Inbox');
+ return `<a href="${i.stage==='Inbox'||i.stage==='Dismissed'?'inbox.html':'pipeline.html'}" class="d-inline-block text-muted mb-2"><i class="bx bx-left-arrow-alt"></i> Back</a>`
+ +title(esc(i.title),`${esc(i.organisation)} · ${esc(amount(i))} · ${i.deadline?'closes '+fmt(i.deadline):'no deadline'} <span id="due-badge">${dueBadge(i.deadline)}</span>`)
  +`<div class="row"><div class="col-xl-8">
- ${card('Eligibility checklist',checks)}
+ ${about(i)}
+ ${card('Eligibility checklist',checks+addCheck)}
  ${card('<label for="draft" class="mb-0">Application draft</label>','<textarea class="form-control mb-3" id="draft" rows="4" placeholder="Claude drafting is coming later. You will review every draft before you submit it." disabled></textarea><button type="button" class="btn btn-primary" disabled><i class="bx bx-bot me-1"></i>Ask Claude to draft (coming later)</button>')}
- ${card('<label for="notes" class="mb-0">Notes</label>',`<textarea class="form-control" rows="4" id="notes">${esc(i.notes)}</textarea>`)}
+ ${card('Notes',notes+addNote)}
  </div><div class="col-xl-4">
- ${card('','<label class="form-label" for="stage">Stage</label><select class="form-select mb-3" id="stage">'+STAGES.map(s=>`<option ${s===i.stage?'selected':''}>${s}</option>`).join('')+`</select><label class="form-label" for="due">Deadline</label><input type="text" class="form-control" id="due" value="${i.due}">`)}
- ${card('Fit score',i.fit==null?'<p class="text-muted mb-0">Not scored. You added this one yourself.</p>':`<h3 class="mb-0 fd-fit">${i.fit}%</h3>`)}
- ${card('Documents',`<form class="dropzone" id="files" action="#"><div class="dz-message"><i class="display-4 text-muted bx bx-cloud-upload" aria-hidden="true"></i><p class="mb-2">Drop files here, or</p><button type="button" class="btn btn-light" id="pick">Choose files</button></div></form><p class="text-muted small mt-2 mb-0">Prototype: files are only listed. Nothing is uploaded or saved.</p>`)}
+ ${card('',`<label class="form-label" for="stage">Stage</label><select class="form-select mb-3" id="stage" ${off}>${stages.map(s=>`<option ${s===i.stage?'selected':''}>${s}</option>`).join('')}</select><label class="form-label" for="due">Deadline</label><input type="text" class="form-control" id="due" value="${esc(i.deadline)}" placeholder="No deadline" ${off}>`)}
+ ${card('Fit score',i.fit_score==null?'<p class="text-muted mb-0">Not scored.</p>':`<h3 class="mb-0 fd-fit">${i.fit_score}%</h3>`)}
+ ${card('Documents',`<div id="files-slot"></div><ul class="list-group list-group-flush" id="doc-list">${fileRows(i.documents)}</ul>`)}
  </div></div>`;
 }
 
-function calendar(){
- const soon=byDue(S.items.filter(i=>left(i.due)>=0)).slice(0,5);
- const list=soon.map(i=>`<li class="list-group-item px-0"><a href="opportunity.html?id=${i.id}" class="fw-semibold text-body">${esc(i.name)}</a><div class="small text-muted mb-1">${fmt(i.due)}</div>${stageBadge(i.stage)} ${dueBadge(i.due)}</li>`).join('');
- return title('Calendar','Every deadline by date',newButton)+`<div class="row"><div class="col-xl-3 order-2 order-xl-1">${card('Next deadlines',list?`<ul class="list-group list-group-flush">${list}</ul>`:empty('No upcoming deadlines.'))}</div>
-  <div class="col-xl-9 order-1 order-xl-2">${card('',(S.items.length?'':empty('No deadlines yet. Add an opportunity from your Inbox.'))+'<div id="calendar"></div>')}</div></div>`;
+// Documents: the reusable library, and the files of one opportunity.
+function fileRows(files){
+ return files.map(f=>`<li class="list-group-item d-flex justify-content-between align-items-center px-0 gap-2"><div class="text-break"><a href="api/documents/${f.id}" download>${esc(f.name)}</a><div class="small text-muted">${size(f.size)} · ${fmtDay(new Date(f.created_at))}</div></div>${mineOrOwner(f.uploaded_by)?`<button type="button" class="btn btn-sm btn-light" data-del-file="${f.id}" data-name="${esc(f.name)}" aria-label="Delete ${esc(f.name)}"><i class="bx bx-trash"></i></button>`:''}</li>`).join('')||'<li class="list-group-item px-0 fd-empty">No files yet.</li>';
+}
+const docs=()=>title('Documents','Reusable files for every application: pitch deck, company profile, certificates')
+ +card('',`<div id="files-slot"></div><ul class="list-group list-group-flush" id="doc-list">${fileRows(FILES)}</ul>`);
+
+function search(){
+ const q=query('q').trim();
+ return title('Search',q?`${plural(FOUND.length,'result')} for “${esc(q)}”`:'Find an opportunity by name or organisation')
+ +`<form class="bd-bar" action="search.html" method="get" role="search"><input type="search" class="form-control" name="q" maxlength="100" value="${esc(q)}" aria-label="Search all opportunities" placeholder="Name or organisation"><button class="btn btn-primary">Search</button></form>`
+ +card('',FOUND.length?byDue(FOUND).map(row).join(''):empty(q?'Nothing matches.':'Type a word and press Search.'));
 }
 
-const stub=(h,s)=>()=>title(h,s)+card('',empty('Coming in a later phase.'));
-const PAGES={dash,inbox,pipeline,opportunity:detail,calendar,
- docs:stub('Documents','Reusable files for every application: pitch deck, company profile, certificates'),
- settings:stub('Settings','Instagram accounts to watch and the filters Claude uses')};
+function calendar(){
+ const items=boardItems();
+ const list=byDue(items.filter(i=>i.deadline&&left(i.deadline)>=0)).slice(0,5).map(i=>`<li class="list-group-item px-0"><a href="${link(i)}" class="fw-semibold text-body">${esc(i.title)}</a><div class="small text-muted mb-1">${fmt(i.deadline)}</div>${stageBadge(i.stage)} ${dueBadge(i.deadline)}</li>`).join('');
+ return title('Calendar','Every deadline by date',newButton())+`<div class="row"><div class="col-xl-3 order-2 order-xl-1">${card('Next deadlines',list?`<ul class="list-group list-group-flush">${list}</ul>`:empty('No upcoming deadlines.'))}</div>
+  <div class="col-xl-9 order-1 order-xl-2">${card('',(items.some(i=>i.deadline)?'':empty('No deadlines yet.'))+'<div id="calendar"></div>')}</div></div>`;
+}
+
+const settings=()=>title('Settings','Instagram accounts to watch and the filters Claude uses')+card('',empty('Coming in a later phase.'));
+const PAGES={dash,inbox,pipeline,opportunity:detail,calendar,docs,search,settings};
 
 // Toasts and dialogs, as in BRELA Desk.
 function toast(message,type='success'){
  let box=$('#toast-box');
  if(!box){document.body.insertAdjacentHTML('beforeend','<div id="toast-box" role="status"></div>');box=$('#toast-box')}
  const t=document.createElement('div');t.className='btoast '+type;
- t.innerHTML=`<i class="bx ${type==='info'?'bx-info-circle':'bx-check-circle'}"></i><span>${esc(message)}</span>`;
+ t.innerHTML=`<i class="bx ${type==='success'?'bx-check-circle':'bx-info-circle'}"></i><span>${esc(message)}</span>`;
  box.append(t);setTimeout(()=>t.remove(),4200);
 }
 function dialog(heading,body,okText,onOk,danger){
@@ -148,21 +198,45 @@ function dialog(heading,body,okText,onOk,danger){
   <div class="modal-body">${body}<div class="text-danger mt-2" role="alert" data-err></div></div>
   <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-${danger?'danger':'primary'}">${okText}</button></div></form></div></div>`);
  const el=document.body.lastElementChild,modal=new bootstrap.Modal(el),form=el.querySelector('form'),back=document.activeElement;
- el.addEventListener('shown.bs.modal',()=>(el.querySelector('input')||el.querySelector('.modal-footer [data-bs-dismiss]')).focus());
+ el.addEventListener('shown.bs.modal',()=>(el.querySelector('input,textarea')||el.querySelector('.modal-footer [data-bs-dismiss]')).focus());
  el.addEventListener('hidden.bs.modal',()=>{modal.dispose();el.remove();if(back?.isConnected)back.focus()});
- form.onsubmit=e=>{e.preventDefault();const problem=onOk(new FormData(form));if(problem)el.querySelector('[data-err]').textContent=problem;else modal.hide()};
+ // onOk returns a message to show, or nothing when it is done
+ form.onsubmit=async e=>{
+  e.preventDefault();const ok=form.querySelector('[type=submit]'),err=el.querySelector('[data-err]');ok.disabled=true;err.textContent='';
+  try{const problem=await onOk(new FormData(form));if(problem)err.textContent=problem;else modal.hide()}
+  catch(x){err.textContent=x.message}
+  ok.disabled=false;
+ };
  modal.show();
 }
+// Reads the page's data again and redraws. Returns false, with a message on screen, when that fails.
+async function refresh(){
+ try{await load()}
+ catch(e){
+  $('#page').innerHTML=card('',empty(esc(e.message),'<button type="button" class="btn btn-primary" id="retry">Try again</button>'));
+  $('#retry').onclick=start;return false;
+ }
+ draw();return true;
+}
+// One change: send it, then show what the server now holds (also after an error, so the page never lies).
+async function act(work,message,type){
+ let ok=true;
+ try{await work()}catch(e){ok=false;toast(e.message,'error')}
+ await refresh();
+ if(ok&&message)toast(message,type);
+ return ok;
+}
+const change=(id,data)=>api('PATCH','api/opportunities/'+id,data);
+const confirmDelete=(heading,text,url)=>dialog(heading,`<p class="mb-0">${esc(text)}</p>`,'Delete',async()=>{await api('DELETE',url);await refresh();toast('Deleted','info')},true);
+
 function newOpportunity(){
  const field=(name,label,type='text',extra='')=>`<div class="mb-3"><label class="form-label" for="n-${name}">${label}</label><input class="form-control" id="n-${name}" name="${name}" type="${type}" ${extra}></div>`;
- dialog('New opportunity',field('name','Name')+field('org','Organisation')+field('due','Deadline','date')+field('amount','Prize or amount (optional)'),'Add to pipeline',data=>{
+ dialog('New opportunity',field('title','Name','text','maxlength="200"')+field('organisation','Organisation','text','maxlength="200"')+field('deadline','Deadline (optional)','date')+field('amount_note','Prize or amount (optional)','text','maxlength="200"')+field('application_url','Application link (optional)','url'),'Add to pipeline',async data=>{
   const v=k=>String(data.get(k)||'').trim();
-  if(!v('name'))return 'Enter the name.';
-  if(!v('org'))return 'Enter the organisation.';
-  if(!v('due'))return 'Choose the deadline.';
-  const id=Math.max(0,...S.items.map(i=>i.id),...S.inbox.map(i=>i.id))+1;
-  S.items.push({id,name:v('name'),org:v('org'),due:v('due'),stage:'Reviewing',amount:v('amount')||'Amount not stated',fit:null,checks:[],notes:''});
-  save();draw();toast('Opportunity added to Reviewing');
+  if(!v('title'))return 'Enter the name.';
+  if(!v('organisation'))return 'Enter the organisation.';
+  await api('POST','api/opportunities',Object.fromEntries(data));
+  await refresh();toast('Opportunity added to Reviewing');
  });
 }
 
@@ -175,54 +249,100 @@ function bigCalendar(){
   headerToolbar:narrow?{left:'prev,next',center:'title',right:'deadlines,dayGridMonth'}:{left:'prev,next today',center:'title',right:'dayGridMonth,deadlines'},
   views:{deadlines:{type:'list',duration:{months:3},buttonText:'List'}},
   buttonText:{today:'Today',month:'Month'},noEventsContent:'No deadlines in this period.',
-  events:S.items.map(i=>({title:i.name,start:i.due,allDay:true,url:'opportunity.html?id='+i.id,classNames:['bg-'+TONE[i.stage]+'-subtle','text-'+TONE[i.stage],'border-0','fd-event']}))
+  events:boardItems().filter(i=>i.deadline).map(i=>({title:i.title,start:i.deadline,allDay:true,url:link(i),classNames:['bg-'+TONE[i.stage]+'-subtle','text-'+TONE[i.stage],'border-0','fd-event']}))
  }).render();
 }
 function board(){
  const wire=()=>{
-  const stacks=[...document.querySelectorAll('.fd-stack')];
-  document.querySelectorAll('[data-move]').forEach(x=>x.onclick=()=>move(+x.dataset.move,x.dataset.to));
   drake?.destroy();
-  if(window.dragula)drake=dragula(stacks,{invalid:el=>!!el.closest('.dropdown,.bd-empty')}).on('drop',(el,target)=>move(+el.dataset.id,target.dataset.stage));
+  if(!canWrite())return;
+  document.querySelectorAll('[data-move]').forEach(x=>x.onclick=()=>move(+x.dataset.move,x.dataset.to));
+  if(window.dragula)drake=dragula([...document.querySelectorAll('.fd-stack')],{invalid:el=>!!el.closest('.dropdown,.bd-empty')}).on('drop',(el,target)=>move(+el.dataset.id,target.dataset.stage));
  };
- const refresh=()=>{$('.bd-board').innerHTML=columns();wire()};
- $('#bd-search').oninput=e=>{view.text=e.target.value;refresh()};
- document.querySelectorAll('[data-show]').forEach(x=>x.onclick=()=>{view.show=x.dataset.show;document.querySelectorAll('[data-show]').forEach(b=>b.setAttribute('aria-pressed',b===x));refresh()});
+ const filter=()=>{$('.bd-board').innerHTML=columns();wire()};
+ $('#bd-search').oninput=e=>{view.text=e.target.value;filter()};
+ document.querySelectorAll('[data-show]').forEach(x=>x.onclick=()=>{view.show=x.dataset.show;document.querySelectorAll('[data-show]').forEach(b=>b.setAttribute('aria-pressed',b===x));filter()});
  wire();
 }
 let drake;
-function move(id,stage){
- const i=find(id);i.stage=stage;save();draw();
- toast(`${i.name} moved to ${stage}`);
+async function move(id,stage){
+ const i=ALL.find(x=>x.id===id);
+ if(i.stage===stage)return refresh(); // dropped back into its own column
+ await act(()=>change(id,{stage}),`${i.title} moved to ${stage}`);
  $(`.task-box[data-id="${id}"] .fd-move`)?.focus();
 }
+
+// The drop area survives redraws, so a redraw never cancels an upload in progress.
+let drop;
+function uploader(){
+ const slot=$('#files-slot');if(!slot||!canWrite()||!window.Dropzone)return;
+ if(drop)return slot.append(drop.element);
+ slot.innerHTML=`<form class="dropzone mb-2" action="api/documents"><div class="dz-message"><i class="display-4 text-muted bx bx-cloud-upload" aria-hidden="true"></i><p class="mb-2">Drop files here, or</p><button type="button" class="btn btn-light">Choose files</button></div></form>`;
+ const form=slot.firstElementChild;
+ drop=new Dropzone(form,{url:'api/documents',paramName:'file',maxFilesize:15,parallelUploads:1,addRemoveLinks:false,clickable:form.querySelector('button'),dictFileTooBig:'File is larger than 15 MB.',
+  params:ONE?{opportunityId:ONE.id}:{}});
+ drop.on('error',(file,problem,xhr)=>{
+  if(xhr?.status===401)return location.href='login.html';
+  toast(`${file.name}: ${problem.error||problem}`,'error');drop.removeFile(file);
+ });
+ drop.on('success',async file=>{
+  drop.removeFile(file);toast('Uploaded '+file.name);
+  try{
+   FILES=ONE?(await api('GET','api/opportunities/'+ONE.id)).documents:await api('GET','api/documents?library=1');
+   if(ONE)ONE.documents=FILES;
+   $('#doc-list').innerHTML=fileRows(FILES);wireFiles();
+  }catch(e){toast(e.message,'error')}
+ });
+}
+function wireFiles(){
+ document.querySelectorAll('[data-del-file]').forEach(x=>x.onclick=()=>confirmDelete('Delete this file?',x.dataset.name+' will be deleted.','api/documents/'+x.dataset.delFile));
+}
+
+let picker;
 function opportunityWidgets(){
- const i=find(param());if(!i)return;
- $('#stage').onchange=e=>{i.stage=e.target.value;save();toast('Stage changed to '+i.stage)};
- $('#notes').oninput=e=>{i.notes=e.target.value;save()};
- document.querySelectorAll('[data-chk]').forEach(x=>x.onchange=()=>{i.checks[+x.dataset.chk][1]=x.checked?1:0;save()});
- if(window.flatpickr){
-  const picker=flatpickr('#due',{altInput:true,altFormat:'j M Y',dateFormat:'Y-m-d',allowInput:true,disableMobile:true,
-   onChange:(dates,value)=>{if(!value)return;i.due=value;save();$('#due-text').textContent=fmt(value);$('#due-badge').innerHTML=dueBadge(value);toast('Deadline saved')}});
+ const i=ONE;if(!i)return;
+ $('#stage').onchange=async e=>{const stage=e.target.value;await act(()=>change(i.id,{stage}),'Stage changed to '+stage);$('#stage')?.focus()};
+ document.querySelectorAll('[data-chk]').forEach(x=>x.onchange=async()=>{const id=x.id,done=x.checked;await act(()=>api('PATCH','api/checklist/'+x.dataset.chk,{done}));document.getElementById(id)?.focus()});
+ document.querySelectorAll('[data-unchk]').forEach(x=>x.onclick=()=>act(()=>api('DELETE','api/checklist/'+x.dataset.unchk),'Requirement removed','info'));
+ const adder=(form,field,url,key,message)=>{if($(form))$(form).onsubmit=async e=>{
+  e.preventDefault();const input=$(field),button=e.target.querySelector('button');button.disabled=true;
+  try{await api('POST',url,{[key]:input.value});input.value='';await refresh();toast(message)}
+  catch(x){toast(x.message,'error')} // the typed text stays
+  button.disabled=false;
+ }};
+ adder('#check-form','#new-check',`api/opportunities/${i.id}/checklist`,'label','Requirement added');
+ adder('#note-form','#new-note',`api/opportunities/${i.id}/notes`,'body','Note added');
+ document.querySelectorAll('[data-del-note]').forEach(x=>x.onclick=()=>confirmDelete('Delete this note?','The note will be deleted.','api/notes/'+x.dataset.delNote));
+ document.querySelectorAll('[data-edit-note]').forEach(x=>x.onclick=()=>{const n=i.notes.find(v=>v.id===+x.dataset.editNote);
+  dialog('Edit note',`<textarea class="form-control" name="body" rows="5" maxlength="10000" aria-label="Note">${esc(n.body)}</textarea>`,'Save',async data=>{await api('PATCH','api/notes/'+n.id,{body:data.get('body')});await refresh();toast('Note saved')})});
+ if(window.flatpickr&&canWrite()){
+  picker=flatpickr('#due',{altInput:true,altFormat:'j M Y',dateFormat:'Y-m-d',allowInput:true,disableMobile:true,
+   onClose:(dates,value)=>{if(value!==(i.deadline||'')){i.deadline=value||null;act(()=>change(i.id,{deadline:i.deadline}),'Deadline saved')}}});
   // flatpickr hides the original input, so the label must point at the visible one
   picker.altInput.id='due-shown';$('label[for="due"]').htmlFor='due-shown';
  }
- if(window.Dropzone)new Dropzone('#files',{url:'#',autoProcessQueue:false,maxFilesize:15,addRemoveLinks:true,clickable:'#pick',dictFileTooBig:'File is larger than 15 MB.'});
 }
 
 function draw(){
- const el=$('#page');el.innerHTML=PAGES[el.dataset.page]();
- const count=$('#inbox-count');if(count){count.textContent=S.inbox.length;count.style.display=S.inbox.length?'':'none'}
- el.querySelectorAll('[data-add]').forEach(x=>x.onclick=()=>{const o=S.inbox.find(v=>v.id===+x.dataset.add);S.inbox=S.inbox.filter(v=>v!==o);S.items.push({id:o.id,name:o.name,org:o.org,due:o.due,stage:'Reviewing',amount:o.amount,fit:o.fit,checks:[],notes:o.summary});save();draw();toast('Added to Reviewing')});
- el.querySelectorAll('[data-dismiss]').forEach(x=>x.onclick=()=>{const o=S.inbox.find(v=>v.id===+x.dataset.dismiss);
-  dialog('Dismiss this opportunity?',`<p class="mb-0">${esc(o.name)} will be removed from your Inbox.</p>`,'Dismiss',()=>{S.inbox=S.inbox.filter(v=>v!==o);save();draw();toast('Dismissed','info')},true)});
+ const el=$('#page');
+ // text typed but not yet added survives a redraw
+ const kept=[...el.querySelectorAll('[data-keep]')].map(x=>[x.id,x.value]);
+ picker?.destroy();picker=null;
+ el.innerHTML=PAGES[el.dataset.page]();
+ kept.forEach(([id,value])=>{const x=document.getElementById(id);if(x)x.value=value});
+ const count=$('#inbox-count'),waiting=inboxItems().length;if(count){count.textContent=waiting;count.style.display=waiting?'':'none'}
+ el.querySelectorAll('[data-add]').forEach(x=>x.onclick=()=>{x.disabled=true;act(()=>change(x.dataset.add,{stage:'Reviewing'}),'Added to Reviewing')});
+ el.querySelectorAll('[data-restore]').forEach(x=>x.onclick=()=>{x.disabled=true;act(()=>change(x.dataset.restore,{stage:'Inbox'}),'Restored to Inbox')});
+ el.querySelectorAll('[data-dismiss]').forEach(x=>x.onclick=()=>{const o=ALL.find(v=>v.id===+x.dataset.dismiss);
+  dialog('Dismiss this opportunity?',`<p class="mb-0">${esc(o.title)} will be removed from your Inbox. You can restore it later.</p>`,'Dismiss',async()=>{await change(o.id,{stage:'Dismissed'});await refresh();toast('Dismissed','info')},true)});
  el.querySelectorAll('[data-new]').forEach(x=>x.onclick=newOpportunity);
+ uploader();wireFiles();
  if(el.dataset.page==='calendar')bigCalendar();
  if(el.dataset.page==='pipeline')board();
  if(el.dataset.page==='opportunity')opportunityWidgets();
  if(window.feather)feather.replace();
 }
 if(window.Dropzone)Dropzone.autoDiscover=false;
-draw();
-document.addEventListener('click',e=>{if(e.target.closest('#fd-reset')){e.preventDefault();try{localStorage.removeItem(KEY)}catch(x){}location.reload()}});
+function start(){$('#page').innerHTML=card('',empty('Loading…'));refresh()}
+start();
 })();
