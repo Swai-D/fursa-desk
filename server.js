@@ -17,6 +17,7 @@ app.get('/health',wrap(async(req,res)=>{await q('SELECT 1');res.json({ok:true})}
 // ---- API
 if(env.NODE_ENV!=='test')app.use('/api',rateLimit({windowMs:60000,max:600,standardHeaders:true,legacyHeaders:false,message:{error:'Too many requests. Wait a minute and try again.'}}));
 app.use('/api',SEC.sameOrigin,cookieParser());
+require('./routes/external')(app);   // has its own key instead of a session
 app.post('/api/login',express.json({limit:'10kb'}),(req,res,next)=>{req.body=req.body||{};next()});
 auth.routes(app);
 app.use('/api',auth.signedIn);   // everything below needs a session; bodies are only read after it
@@ -25,6 +26,7 @@ auth.sessionRoutes(app);
 require('./routes/opportunities')(app);
 require('./routes/documents')(app);
 require('./routes/admin')(app);
+require('./routes/ingest')(app);
 app.use('/api',(req,res)=>res.status(404).json({error:'No such API address'}));
 
 // ---- pages and static files
@@ -74,6 +76,11 @@ async function start(){
  await migrate();
  await firstOwner();
  const server=app.listen(env.PORT||3000,()=>console.log('Fursa Desk running on port '+server.address().port));
- process.on('SIGTERM',()=>server.close(()=>pool.end().then(()=>process.exit(0))));
+ const runner=require('./ingest/run');runner.schedule();
+ process.on('SIGTERM',async()=>{
+  const closed=new Promise(r=>server.close(r));
+  await runner.stop(); // a Claude reply that is on its way is saved first
+  await closed;await pool.end();process.exit(0);
+ });
 }
 start().catch(e=>{console.error('Fursa Desk could not start:',e.message);process.exit(1)});

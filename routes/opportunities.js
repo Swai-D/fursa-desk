@@ -27,7 +27,9 @@ const FIELDS={
  fit_reason:v=>text(v,'Fit reason',{max:2000}),
  summary:v=>text(v,'Summary',{max:5000})};
 const read=body=>Object.fromEntries(Object.keys(FIELDS).filter(k=>body[k]!==undefined).map(k=>[k,FIELDS[k](body[k])]));
-const get=async oid=>(await one('SELECT * FROM opportunities WHERE id=$1',[oid]))||fail(404,'Opportunity not found');
+// where an opportunity came from, when it came from Instagram
+const SOURCE='(SELECT url FROM raw_posts p WHERE p.id=o.source_post_id) AS source_url,(SELECT author FROM raw_posts p WHERE p.id=o.source_post_id) AS source_author';
+const get=async oid=>(await one(`SELECT o.*,${SOURCE} FROM opportunities o WHERE o.id=$1`,[oid]))||fail(404,'Opportunity not found');
 const LIKE=s=>'%'+s.replace(/[\\%_]/g,'\\$&')+'%';
 
 module.exports=app=>{
@@ -39,7 +41,7 @@ module.exports=app=>{
   const limit=Math.min(Math.max(parseInt(req.query.limit,10)||100,1),200),offset=Math.min(Math.max(parseInt(req.query.offset,10)||0,0),1e6);
   const clause=where.length?'WHERE '+where.join(' AND '):'';
   const {total}=await one(`SELECT count(*)::int AS total FROM opportunities ${clause}`,params);
-  const items=await q(`SELECT o.*,
+  const items=await q(`SELECT o.*,${SOURCE},
     (SELECT count(*)::int FROM checklist_items c WHERE c.opportunity_id=o.id) AS checklist_total,
     (SELECT count(*)::int FROM checklist_items c WHERE c.opportunity_id=o.id AND c.done) AS checklist_done
     FROM opportunities o ${clause} ORDER BY deadline NULLS LAST,id LIMIT ${limit} OFFSET ${offset}`,params);
