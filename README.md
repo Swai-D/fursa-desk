@@ -5,7 +5,7 @@ Opportunity tracker for founders: find funding and competition opportunities on 
 **Stack (same as BRELA Desk):** Node.js + Express, PostgreSQL, the Dason (Bootstrap 5) template in `public/`. No build step.
 
 ## Status
-Phase 4 is in place: Fursa Desk can collect public Instagram posts, have Claude read them, and put real opportunities in your Inbox. You can still add your own with **New opportunity**. Claude drafting of applications is not built yet.
+Phase 5 is in place: Fursa Desk collects public Instagram posts, has Claude read them into your Inbox, and can ask Claude to draft an application. You edit the draft and submit it yourself.
 
 ## Run it on your computer
 You need Node 20.6 or newer and PostgreSQL (or Docker).
@@ -46,6 +46,18 @@ For each new post: it is stored once (same address or same words counts once), C
 
 To use another collection service, write a module like `ingest/apify.js` with `ready()` and `fetchPosts()`.
 
+## Application drafts
+Open an opportunity and find **Application draft**. It needs `ANTHROPIC_API_KEY`.
+
+1. Paste the application questions, if there are any. Without them Claude writes an application letter.
+2. Tick the files Claude may use, such as your company profile or pitch deck. PDF, text and pictures work. Save Word and PowerPoint files as PDF first. Up to 10 files and 15 MB.
+3. Press **Ask Claude to draft**. Where Claude lacks a fact it writes `[NEEDED: …]`.
+4. Edit, **Save changes** (each save is a new version), then **Copy** or **Download**. Fursa Desk never submits anything.
+
+**What is sent to Anthropic:** your profile from Settings, the opportunity, its checklist and notes, your questions and instructions, and only the files you tick.
+
+**Cost.** Drafts and post reading share one daily limit. Before a draft starts, its highest possible price is set aside, so a draft is refused when too little of the limit is left. Choose the drafting model in Settings (Claude Sonnet 5.5 to start).
+
 ## Let Claude add opportunities
 Set `INGEST_API_TOKEN` (32 characters or more). With that key, and only to add to the Inbox:
 
@@ -72,7 +84,7 @@ TEST_DATABASE_URL=postgres://postgres:fursa@localhost:5432/fursa_test npm test
 | Role | Can do |
 |---|---|
 | owner | everything, including people, sources, deleting opportunities and the audit log |
-| member | read, add and change opportunities, checklists, notes and documents |
+| member | read, add and change opportunities, checklists, notes, documents and drafts |
 | viewer | read only |
 
 ## API
@@ -84,6 +96,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Opportunities | `GET, POST /api/opportunities`, `GET, PATCH, DELETE /api/opportunities/:id` |
 | Checklist and notes | `POST /api/opportunities/:id/checklist` or `/notes`, `PATCH, DELETE /api/checklist/:id` or `/api/notes/:id` |
 | Documents | `GET, POST /api/documents`, `GET` (download), `DELETE /api/documents/:id` |
+| Drafts | `GET, POST /api/opportunities/:id/drafts`, `POST /api/opportunities/:id/drafts/generate` |
 | Collection | `GET, PUT /api/settings`, `GET /api/ingest`, `POST /api/ingest/run` |
 | Sources | `GET /api/sources`; owners add, change and remove |
 | Owner only | `/api/users`, `GET /api/audit` |
@@ -94,16 +107,16 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Dashboard | Stat cards, pipeline bar, Needs attention, Inbox preview, New opportunity | BRELA Desk dashboard |
 | Inbox | Add to pipeline (eligibility points become the checklist), dismiss, restore | |
 | Pipeline | Drag a card, or use its menu, to change stage; filter by text and deadline | BRELA Desk case board |
-| Opportunity | Checklist, stage, deadline, notes, document upload | flatpickr, Dropzone |
+| Opportunity | Checklist, stage, deadline, notes, document upload, application draft | flatpickr, Dropzone |
 | Calendar | Month and list views of deadlines | apps-calendar, FullCalendar |
 | Documents | Reusable files: upload, download, delete | Dropzone |
 | Search | Large centred top bar with suggestions (arrows, Enter), and a results page | BRELA Desk universal search |
-| Settings | Watched accounts and hashtags, your profile, schedule, model, daily limit, run status | |
+| Settings | Watched accounts and hashtags, your profile, schedule, models, daily limit, run status | |
 
 ## Roadmap
 1. UI fidelity
 2. Backend: Express + PostgreSQL on Railway, login, roles, audit log, API
 3. Connect the UI to the API
-4. Instagram ingestion (Apify) and Claude analysis into the Inbox (this)
-5. Claude drafts applications; you review and submit
+4. Instagram ingestion (Apify) and Claude analysis into the Inbox
+5. Claude drafts applications; you review and submit (this)
 6. Hardening: reminders, backups, security checks

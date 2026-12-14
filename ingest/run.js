@@ -1,11 +1,8 @@
 // One collection run: fetch new posts, drop repeats, let Claude read them, fill the Inbox.
 const crypto=require('crypto');
-const {pool,q,one,tx}=require('../db'),settings=require('../settings'),{addToInbox}=require('../inbox');
+const {pool,q,one,tx}=require('../db'),settings=require('../settings'),{addToInbox}=require('../inbox'),budget=require('../budget'),{today,spentToday}=budget;
 const source=require('./apify'),claude=require('./analyse');
 const LOCK=3,MAX_ATTEMPTS=3,PER_RUN=100,GIVE_UP_AFTER=2;
-// days are counted in the founder's time zone
-const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Dar_es_Salaam'}).format(new Date());
-const spentToday=async()=>+(await one("SELECT coalesce(sum(cost_usd),0) AS usd FROM ai_usage WHERE (created_at AT TIME ZONE 'Africa/Dar_es_Salaam')::date=$1",[today()])).usd;
 const ready=()=>source.ready()&&claude.ready();
 
 // Apify charges for every run, so the number of runs in a day is limited too.
@@ -49,9 +46,11 @@ async function read(s,report,halted){
   if(halted())return;
   const full=await noRoom(s);
   if(full){report.problems.push(full);return}
-  const spend=(input,output,usd)=>q('INSERT INTO ai_usage(raw_post_id,model,input_tokens,output_tokens,cost_usd) VALUES($1,$2,$3,$4,$5)',[post.id,s.model,input,output,usd]);
+  // the price is set aside first: a draft being written at the same time counts it too
+  const money=await budget.reserve({model:s.model,estimate:claude.nextCallCost(s.model),cap:s.dailyCapUsd,rawPostId:post.id});
+  if(!money){report.problems.push('Daily cost limit reached. Waiting posts are read tomorrow.');return}
   try{
-   const found=await claude.analyse(post,{model:s.model,profile:s.profile,today:today()},u=>spend(u.input,u.output,u.cost));
+   const found=await claude.analyse(post,{model:s.model,profile:s.profile,today:today()},u=>money.settle(u.input,u.output,u.cost));
    troubles=0;
    if(!found.is_opportunity||!found.title){await mark(post,'skipped','Not an opportunity');continue}
    if(found.deadline&&found.deadline<today()){await mark(post,'skipped','Deadline already passed');continue}
@@ -61,10 +60,11 @@ async function read(s,report,halted){
    if(row)report.added++;else await mark(post,'skipped','Already in Fursa Desk');
   }catch(e){
    const kind=claude.failure(e);
+   if(!claude.timedOut(e))await money.cancel(); // no bill without an answer
    if(kind==='refused'){report.problems.push(`Claude API: error ${e.status}. Check the key and your credit.`);console.error('Claude API:',e.message);return}
    console.error(`Post ${post.id}:`,e.message);
    // no answer came back, but it may still be billed: count the worst case against the daily limit
-   if(claude.timedOut(e))await spend(0,0,claude.nextCallCost(s.model)*(claude.RETRIES+1));
+   if(claude.timedOut(e))await money.settle(0,0,claude.nextCallCost(s.model)*(claude.RETRIES+1));
    await q(`UPDATE raw_posts SET attempts=attempts+1,note=$2,status=CASE WHEN attempts+1>=${MAX_ATTEMPTS} THEN 'failed' ELSE 'new' END WHERE id=$1`,[post.id,String(e.message).slice(0,300).toWellFormed()]);
    report.problems.push('A post could not be analysed. It will be tried again.');
    // two server or network errors in a row mean the service is in trouble, not the posts

@@ -27,6 +27,7 @@ require('./routes/opportunities')(app);
 require('./routes/documents')(app);
 require('./routes/admin')(app);
 require('./routes/ingest')(app);
+require('./routes/drafts')(app);
 app.use('/api',(req,res)=>res.status(404).json({error:'No such API address'}));
 
 // ---- pages and static files

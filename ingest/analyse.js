@@ -4,11 +4,12 @@ const {date,webUrl}=require('../http');
 
 // US dollars per million tokens. Check https://platform.claude.com/docs/en/about-claude/pricing when you change models.
 const MODELS={
- 'claude-haiku-5-5':{label:'Claude Haiku 5.5 (cheapest)',input:0.10,output:0.50},
+ 'claude-haiku-5-5':{label:'Claude Haiku 5.5 (cheapest)',input:0.10,output:0.50,long:{over:100000,input:0.50,output:2.50}},
  'claude-sonnet-5-5':{label:'Claude Sonnet 5.5',input:2,output:10},
  'claude-opus-5-5':{label:'Claude Opus 5.5 (most expensive)',input:4,output:20}};
 const MAX_TOKENS=4000,RETRIES=2;
-const cost=(model,input,output)=>(input*MODELS[model].input+output*MODELS[model].output)/1e6;
+// some models charge more for very long prompts
+const cost=(model,input,output)=>{const m=MODELS[model],p=m.long&&input>m.long.over?m.long:m;return (input*p.input+output*p.output)/1e6};
 // a generous guess for one more post, so the daily limit is not passed
 const nextCallCost=model=>cost(model,12000,MAX_TOKENS);
 const ready=()=>!!process.env.ANTHROPIC_API_KEY;
