@@ -47,7 +47,8 @@ const problem=e=>{
 };
 
 async function write({model,cap,files,...material}){
- const client=new Anthropic({apiKey:process.env.ANTHROPIC_API_KEY,maxRetries:RETRIES,timeout:+process.env.ANTHROPIC_TIMEOUT_MS||240000});
+ const tries=budget.watch();
+ const client=new Anthropic({apiKey:process.env.ANTHROPIC_API_KEY,maxRetries:RETRIES,fetch:tries.fetch,timeout:+process.env.ANTHROPIC_TIMEOUT_MS||240000});
  const request={model,system:system(budget.today()),messages:[{role:'user',content:[...files.flatMap(fileBlocks),{type:'text',text:prompt(material)}]}]};
  let tokens;
  try{tokens=(await client.messages.countTokens(request)).input_tokens}catch(e){console.error('Claude API:',e.message);throw problem(e)}
@@ -59,12 +60,11 @@ async function write({model,cap,files,...material}){
  try{reply=await client.messages.create({...request,max_tokens:MAX_TOKENS,output_config:{effort:'medium'}})}
  catch(e){
   console.error('Claude API:',e.message);
-  // no answer came back, but each try may still be billed
-  if(claude.timedOut(e))await money.settle(0,0,estimate*(RETRIES+1));else await money.cancel();
+  await money.cancel(tries.lost*estimate);
   throw problem(e);
  }
  const u=reply.usage||{},input=(u.input_tokens||0)+(u.cache_creation_input_tokens||0)+(u.cache_read_input_tokens||0),output=u.output_tokens||0;
- await money.settle(input,output,claude.cost(model,input,output));
+ await money.settle(input,output,claude.cost(model,input,output)+tries.lost*estimate);
  const text=reply.content.filter(b=>b.type==='text').map(b=>b.text).join('').replace(/\0/g,'').toWellFormed().trim();
  if(reply.stop_reason==='refusal'||!text)fail(424,'Claude did not write a draft for this request. Change the instructions and try again.');
  return text+(reply.stop_reason==='max_tokens'?'\n\n[NEEDED: the draft was cut off here. Ask again with fewer questions.]':'');

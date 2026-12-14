@@ -1,5 +1,5 @@
 // Sign in, sessions that lock after 15 idle minutes, and the permission check.
-const crypto=require('crypto'),bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken');
+const crypto=require('crypto'),bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),{ipKeyGenerator}=require('express-rate-limit');
 const {q,one,tx}=require('./db'),{fail,wrap}=require('./http'),{can}=require('./permissions'),SEC=require('./security'),audit=require('./audit');
 // secure cookies and HSTS unless this is clearly a local or test run
 const PROD=!['development','test'].includes(process.env.NODE_ENV);
@@ -10,6 +10,12 @@ const cookieOptions={httpOnly:true,sameSite:'lax',secure:PROD,path:'/'};
 const DUMMY=bcrypt.hashSync('not-a-real-password',12);
 
 // Failed sign-ins are counted per address (8) and per account (40) over 10 minutes.
+// Checking a password is slow on purpose, so only a few are checked at once; the rest wait in a short line.
+const CHECKS=2,LINE=20,waiting=[];let checking=0;
+async function inTurn(work){
+ if(checking<CHECKS)checking++;else await new Promise(go=>waiting.push(go));
+ try{return await work()}finally{const next=waiting.shift();if(next)next();else checking--}
+}
 const tries=new Map(),WINDOW=6e5;
 const counter=key=>{let t=tries.get(key);if(!t||Date.now()-t.at>WINDOW){t={n:0,at:Date.now()};tries.set(key,t)}return t};
 setInterval(()=>{for(const [k,t] of tries)if(Date.now()-t.at>WINDOW)tries.delete(k)},WINDOW).unref();
@@ -36,13 +42,17 @@ function routes(app){
  app.post('/api/login',wrap(async(req,res)=>{
   // cleaned once, so the limit counter and the lookup always mean the same account
   const email=String(req.body.email||'').replace(/\0/g,'').trim().toLowerCase().slice(0,200);
-  const byIp=counter('ip:'+req.ip),byAccount=counter('account:'+email);
+  // one IPv6 network holds countless addresses, so the network is counted, not the address
+  const byIp=counter('ip:'+ipKeyGenerator(req.ip,56)),byAccount=counter('account:'+email);
   if(byIp.n>=8||byAccount.n>=40)fail(429,'Too many attempts. Try again in 10 minutes.');
+  if(waiting.length>=LINE)fail(429,'Too many sign-ins at once. Try again in a moment.');
   // counted before any waiting, so parallel requests cannot slip past the limit
   byIp.n++;byAccount.n++;
-  const u=await one('SELECT * FROM users WHERE lower(email)=$1 AND active',[email]);
-  // same work whether or not the account exists, so timing does not reveal which emails are registered
-  const good=await bcrypt.compare(String(req.body.password||''),u?u.password_hash:DUMMY);
+  const [u,good]=await inTurn(async()=>{
+   const found=await one('SELECT * FROM users WHERE lower(email)=$1 AND active',[email]);
+   // same work whether or not the account exists, so timing does not reveal which emails are registered
+   return [found,await bcrypt.compare(String(req.body.password||''),found?found.password_hash:DUMMY)];
+  });
   if(!u||!good)fail(401,'Wrong email or password');
   // this attempt is given back, but earlier failures from this address still count
   byIp.n--;tries.delete('account:'+email);
@@ -62,8 +72,13 @@ function sessionRoutes(app){
  app.post('/api/session/activity',wrap(async(req,res)=>{await q('UPDATE auth_sessions SET last_activity=now() WHERE id=$1',[req.user.session_id]);res.json({ok:true})}));
  app.get('/api/me',(req,res)=>res.json(publicUser(req.user)));
  app.post('/api/me/password',wrap(async(req,res)=>{
+  // 5 wrong current passwords, then a 10 minute pause
+  const wrong=counter('password:'+req.user.id);
+  if(wrong.n>=5)fail(429,'Too many attempts. Try again in 10 minutes.');
+  wrong.n++;
   const next=String(req.body.password||''),row=await one('SELECT password_hash FROM users WHERE id=$1',[req.user.id]);
   if(!await bcrypt.compare(String(req.body.currentPassword||''),row.password_hash))fail(400,'Current password is incorrect');
+  tries.delete('password:'+req.user.id);
   const problem=SEC.passwordProblem(next,req.user.email);if(problem)fail(400,problem);
   if(await bcrypt.compare(next,row.password_hash))fail(400,'Choose a password different from the current one');
   const hash=await bcrypt.hash(next,12);

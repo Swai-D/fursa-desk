@@ -30,7 +30,7 @@ async function api(method,url,body){
  try{res=await fetch(url,{method,headers:body&&!form?{'Content-Type':'application/json'}:{},body:body&&!form?JSON.stringify(body):body})}
  catch(e){throw new Error('Cannot reach the server. Check your connection and try again.')}
  const data=await res.json().catch(()=>({}));
- if(res.status===401||data.code==='PASSWORD_CHANGE_REQUIRED'){location.href='login.html';return new Promise(()=>{})}
+ if(res.status===401||data.code==='PASSWORD_CHANGE_REQUIRED'){dispatchEvent(new CustomEvent('fursa:leave',{detail:'lock'}));location.href='login.html';return new Promise(()=>{})}
  if(!res.ok)throw Object.assign(new Error(data.error||'The server could not complete the request. Try again.'),{status:res.status});
  return data;
 }
@@ -47,7 +47,7 @@ async function load(){
  ME=ME||await api('GET','api/me');
  ALL=await everything();
  if(page==='opportunity')ONE=await api('GET','api/opportunities/'+encodeURIComponent(query('id'))).catch(e=>{if([400,404].includes(e.status))return null;throw e});
- if(page==='opportunity'&&ONE)DRAFTS=await api('GET',`api/opportunities/${ONE.id}/drafts`);
+ if(page==='opportunity'&&ONE){DRAFTS=await api('GET',`api/opportunities/${ONE.id}/drafts`);bringBack()}
  if(page==='settings')[SETTINGS,SOURCES,COLLECT]=await Promise.all(['api/settings','api/sources','api/ingest'].map(u=>api('GET',u)));
  if(page==='docs')FILES=await api('GET','api/documents?library=1');
  if(page==='search')FOUND=query('q').trim()?await everything(query('q').trim()):[];
@@ -65,6 +65,35 @@ const stageBadge=s=>badge(s,TONE[s]);
 const live=i=>['Reviewing','Applying'].includes(i.stage)&&!!i.deadline;
 const closing=i=>live(i)&&left(i.deadline)>=0&&left(i.deadline)<=SOON;
 const overdue=i=>live(i)&&left(i.deadline)<0;
+// Deadline reminders (the bell): work not yet submitted that is closing or has passed,
+// and Inbox items about to close before anyone has looked at them.
+const INBOX_SOON=7;
+const reminders=()=>byDue(ALL.filter(i=>closing(i)||overdue(i)||(i.stage==='Inbox'&&i.deadline&&left(i.deadline)>=0&&left(i.deadline)<=INBOX_SOON)));
+function bell(){
+ const list=reminders(),count=$('#bell-count');
+ count.hidden=!list.length;count.textContent=list.length>99?'99+':list.length;
+ $('#bell').setAttribute('aria-label',list.length?plural(list.length,'reminder'):'Reminders');
+ $('#bell-list').innerHTML=list.map(i=>`<a class="dropdown-item text-wrap" href="${link(i)}"><span class="d-block fw-semibold">${esc(i.title)}</span><span class="d-flex justify-content-between gap-2 small"><span class="text-muted">${i.stage==='Inbox'?'Waiting in Inbox':i.stage} · ${fmt(i.deadline)}</span>${dueBadge(i.deadline)}</span></a>`).join('')||'<div class="px-3 py-2 text-muted small">No deadline needs you right now.</div>';
+}
+
+// A calendar file, so the phone reminds even when Fursa Desk is closed.
+const icsText=s=>String(s??'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/([,;])/g,'\\$1');
+// calendar files limit a line to 75 bytes; longer ones continue after a space
+const icsLine=line=>{let out='',n=0;for(const c of line){const b=new TextEncoder().encode(c).length;if(n+b>74){out+='\r\n ';n=1}out+=c;n+=b}return out};
+function calendarFile(i){
+ const day=s=>s.replace(/-/g,''),next=toDate(i.deadline);next.setDate(next.getDate()+1);
+ const alarm=before=>['BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsText('Deadline: '+i.title),'TRIGGER:'+before,'END:VALARM'];
+ return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Odessa Lab//Fursa Desk//EN','BEGIN:VEVENT',`UID:fursa-${i.id}@${location.hostname}`,
+  'DTSTAMP:'+new Date().toISOString().replace(/[-:]|\.\d+/g,''),'DTSTART;VALUE=DATE:'+day(i.deadline),'DTEND;VALUE=DATE:'+day(iso(next)),
+  'SUMMARY:'+icsText('Deadline: '+i.title),'DESCRIPTION:'+icsText(i.organisation+'\n'+new URL(link(i),location.href).href),
+  ...alarm('-P6DT15H'),...alarm('-PT15H'),   // 09:00, a week before and the day before
+  'END:VEVENT','END:VCALENDAR'].map(icsLine).join('\r\n')+'\r\n';
+}
+function save(name,text,type){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+const fileName=title=>title.replace(/[^\p{L}\p{N} _-]+/gu,'').trim().slice(0,80);
 const plural=(n,word,many=word+'s')=>`${n} ${n===1?word:many}`;
 const fitBadge=i=>i.fit_score==null?'':badge('Fit '+i.fit_score+'%','primary');
 const empty=(text,action='')=>`<div class="fd-empty">${text}${action?`<div class="mt-3">${action}</div>`:''}</div>`;
@@ -161,7 +190,7 @@ function detail(){
  ${draftCard()}
  ${card('Notes',notes+addNote)}
  </div><div class="col-xl-4">
- ${card('',`<label class="form-label" for="stage">Stage</label><select class="form-select mb-3" id="stage" ${off}>${stages.map(s=>`<option ${s===i.stage?'selected':''}>${s}</option>`).join('')}</select><label class="form-label" for="due">Deadline</label><input type="text" class="form-control" id="due" value="${esc(i.deadline)}" placeholder="No deadline" ${off}>`)}
+ ${card('',`<label class="form-label" for="stage">Stage</label><select class="form-select mb-3" id="stage" ${off}>${stages.map(s=>`<option ${s===i.stage?'selected':''}>${s}</option>`).join('')}</select><label class="form-label" for="due">Deadline</label><input type="text" class="form-control" id="due" value="${esc(i.deadline)}" placeholder="No deadline" ${off}>${i.deadline&&left(i.deadline)>=0?'<button type="button" class="btn btn-light w-100 mt-3" id="to-calendar"><i class="bx bx-calendar-plus me-1"></i>Add to my calendar</button><p class="small text-muted mt-2 mb-0">A calendar file with reminders a week and a day before. Some calendar apps use their own reminder times.</p>':''}`)}
  ${card('Fit score',i.fit_score==null?'<p class="text-muted mb-0">Not scored.</p>':`<h3 class="mb-0 fd-fit">${i.fit_score}%</h3>`)}
  ${card('Documents',`<div id="files-slot"></div><ul class="list-group list-group-flush" id="doc-list">${fileRows(i.documents)}</ul>`)}
  </div></div>`;
@@ -225,14 +254,28 @@ function draftWidgets(){
   try{await navigator.clipboard.writeText(box.value);toast('Copied')}
   catch(e){box.select();toast('Press Ctrl+C to copy the selected text','info')}
  };
- $('#draft-download').onclick=()=>{
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([box.value],{type:'text/plain;charset=utf-8'}));
-  a.download=`${i.title.replace(/[^\p{L}\p{N} _-]+/gu,'').trim().slice(0,80)||'application'} draft v${current().version}.txt`;
-  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
- };
+ $('#draft-download').onclick=()=>save(`${fileName(i.title)||'application'} draft v${current().version}.txt`,box.value,'text/plain;charset=utf-8');
 }
 // Leaving with unsaved edits asks first.
 addEventListener('beforeunload',e=>{if(unsaved.size)e.preventDefault()});
+// Lock or sign out: the page is cleared at once and nothing holds it open. After a lock, unsaved
+// words are kept in this tab only and come back when the same person opens the opportunity again.
+const KEEP='fursa.unsaved.';
+addEventListener('fursa:leave',e=>{
+ try{
+  if(e.detail==='logout')Object.keys(sessionStorage).filter(k=>k.startsWith(KEEP)).forEach(k=>sessionStorage.removeItem(k));
+  else if(unsaved.size&&ONE&&ME)sessionStorage.setItem(KEEP+ONE.id,JSON.stringify({user:ME.id,edits:[...unsaved]}));
+ }catch(x){console.warn('Could not keep the unsaved text')}
+ unsaved.clear();
+ $('#page').innerHTML='';
+});
+function bringBack(){
+ let kept;try{kept=JSON.parse(sessionStorage.getItem(KEEP+ONE.id));sessionStorage.removeItem(KEEP+ONE.id)}catch(e){return}
+ if(kept?.user!==ME.id)return;
+ kept.edits.forEach(([version,body])=>unsaved.set(version,body));
+ shown=kept.edits.at(-1)[0];
+ toast('Your unsaved draft text is back. Save it to keep it.','info');
+}
 
 // Documents: the reusable library, and the files of one opportunity.
 function fileRows(files){
@@ -453,6 +496,7 @@ function opportunityWidgets(){
  document.querySelectorAll('[data-edit-note]').forEach(x=>x.onclick=()=>{const n=i.notes.find(v=>v.id===+x.dataset.editNote);
   dialog('Edit note',`<textarea class="form-control" name="body" rows="5" maxlength="10000" aria-label="Note">${esc(n.body)}</textarea>`,'Save',async data=>{await api('PATCH','api/notes/'+n.id,{body:data.get('body')});await refresh();toast('Note saved')})});
  draftWidgets();
+ if($('#to-calendar'))$('#to-calendar').onclick=()=>save((fileName(i.title)||'deadline')+'.ics',calendarFile(i),'text/calendar;charset=utf-8');
  if(window.flatpickr&&canWrite()){
   picker=flatpickr('#due',{altInput:true,altFormat:'j M Y',dateFormat:'Y-m-d',allowInput:true,disableMobile:true,
    onClose:(dates,value)=>{if(value!==(i.deadline||'')){i.deadline=value||null;act(()=>change(i.id,{deadline:i.deadline}),'Deadline saved')}}});
@@ -468,6 +512,7 @@ function draw(){
  picker?.destroy();picker=null;
  el.innerHTML=PAGES[el.dataset.page]();
  kept.forEach(([id,value])=>{const x=document.getElementById(id);if(x)x.value=value});
+ bell();
  const count=$('#inbox-count'),waiting=inboxItems().length;if(count){count.textContent=waiting;count.style.display=waiting?'':'none'}
  el.querySelectorAll('[data-add]').forEach(x=>x.onclick=()=>{x.disabled=true;act(()=>change(x.dataset.add,{stage:'Reviewing'}),'Added to Reviewing')});
  el.querySelectorAll('[data-restore]').forEach(x=>x.onclick=()=>{x.disabled=true;act(()=>change(x.dataset.restore,{stage:'Inbox'}),'Restored to Inbox')});

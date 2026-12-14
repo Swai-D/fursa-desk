@@ -1,7 +1,7 @@
 // Application drafts. Every save is a new version; old ones are never overwritten.
 const {q,one,tx}=require('../db'),{fail,wrap,id,text}=require('../http'),{allow}=require('../auth'),audit=require('../audit');
 const settings=require('../settings'),claude=require('../ingest/analyse'),drafts=require('../drafts');
-const MAX_FILES=10,MAX_BYTES=15*1024*1024,MAX_BODY=100000;
+const AT_ONCE=2,MAX_FILES=10,MAX_BYTES=15*1024*1024,MAX_BODY=100000;
 
 const find=async oid=>await one('SELECT * FROM opportunities WHERE id=$1',[id(oid)])||fail(404,'Opportunity not found');
 // latest: the newest version the person had seen, so a newer one is not buried without them knowing
@@ -42,6 +42,7 @@ module.exports=app=>{
   if(unreadable)fail(400,`Claude cannot read ${unreadable.name}. Save it as PDF or text and upload that.`);
   if(found.reduce((n,f)=>n+f.size,0)>MAX_BYTES)fail(400,'The ticked files are larger than 15 MB together. Tick fewer.');
   if(writing.has(o.id))fail(409,'Claude is already writing a draft for this opportunity');
+  if(writing.size>=AT_ONCE)fail(409,'Claude is busy with other drafts. Try again in a minute.');
   writing.add(o.id);
   try{
    const s=await settings.read();

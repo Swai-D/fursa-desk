@@ -75,8 +75,8 @@ function checked(r){
 }
 
 // onUsage is called for every billed reply, also one that turns out to be unusable.
-async function analyse(post,{model,profile,today},onUsage){
- const client=new Anthropic({apiKey:process.env.ANTHROPIC_API_KEY,maxRetries:RETRIES,timeout:+process.env.ANTHROPIC_TIMEOUT_MS||90000});
+async function analyse(post,{model,profile,today,fetch},onUsage){
+ const client=new Anthropic({apiKey:process.env.ANTHROPIC_API_KEY,maxRetries:RETRIES,...(fetch&&{fetch}),timeout:+process.env.ANTHROPIC_TIMEOUT_MS||90000});
  const image=await picture(post.image_urls?.[0]);
  const text=`Posted by: ${post.author||'unknown'}\nPost date: ${post.posted_at?new Date(post.posted_at).toISOString().slice(0,10):'unknown'}\n<caption>\n${clip(post.caption,8000)}\n</caption>`;
  const reply=await client.messages.create({model,max_tokens:MAX_TOKENS,system:system(profile,today),

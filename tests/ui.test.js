@@ -357,3 +357,25 @@ test('locking or signing out in one tab closes the others',async()=>{
   await ctx.close();
  }
 });
+
+test('the bell lists what is closing, and a calendar file can be downloaded',async()=>{
+ await api.post('api/opportunities',{title:'Sample: Missed; grant, one',organisation:'Sample Org',deadline:day(-2),stage:'Applying'});
+ await api.post('api/opportunities',{title:'Sample: Unseen inbox call with a long name that must be folded in the calendar file',organisation:'Sample Org',deadline:day(3),stage:'Inbox'});
+ for(const size of Object.keys(SIZES)){
+  const {page,errors,ctx}=await open('index.html',size);
+  await page.getByRole('button',{name:'3 reminders'}).click();
+  const items=page.locator('#bell-list a');
+  assert.deepStrictEqual((await items.locator('.fw-semibold').allInnerTexts()).map(t=>t.slice(0,14)),['Sample: Missed','Sample: Unseen','Sample: Green ']);
+  const box=await page.locator('.fd-bell-menu').boundingBox();
+  assert.ok(box.x>=0&&box.x+box.width<=SIZES[size].width&&box.y>=0&&box.y+box.height<=SIZES[size].height,'the menu fits the screen');
+  if(process.env.SHOTS)await page.screenshot({path:`${process.env.SHOTS}/bell-${size}.png`});
+  await items.nth(1).click();await page.waitForLoadState('networkidle');
+  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Add to my calendar'}).click()]);
+  assert.match(download.suggestedFilename(),/\.ics$/);
+  const file=require('node:fs').readFileSync(await download.path(),'utf8');
+  for(const part of ['BEGIN:VCALENDAR\r\n','DTSTART;VALUE=DATE:'+day(3).replace(/-/g,''),'TRIGGER:-P6DT15H','END:VCALENDAR\r\n'])assert.ok(file.includes(part),part);
+  assert.ok(file.split('\r\n').every(line=>Buffer.byteLength(line)<=75),'calendar lines are short enough');
+  assert.deepStrictEqual(errors,[]);
+  await ctx.close();
+ }
+});

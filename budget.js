@@ -6,6 +6,11 @@ const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Dar_es_Salaam'
 const SPENT="SELECT coalesce(sum(cost_usd),0) AS usd FROM ai_usage WHERE (created_at AT TIME ZONE 'Africa/Dar_es_Salaam')::date=$1";
 const spentToday=async()=>+(await one(SPENT,[today()])).usd;
 
+// Counts the tries that timed out. Anthropic may still bill them.
+function watch(){
+ const w={lost:0,fetch:async(...args)=>{try{return await fetch(...args)}catch(e){if(e.name==='AbortError')w.lost++;throw e}}};
+ return w;
+}
 // Returns null when the limit does not leave room.
 async function reserve({model,estimate,cap,rawPostId=null}){
  const rowId=await tx(async run=>{
@@ -18,7 +23,11 @@ async function reserve({model,estimate,cap,rawPostId=null}){
  return {
   // the reply arrived, or (with more than one try lost) the worst case is kept
   async settle(input,output,usd){open=false;await q('UPDATE ai_usage SET input_tokens=$2,output_tokens=$3,cost_usd=$4 WHERE id=$1',[rowId,input,output,usd])},
-  // nothing was billed; does nothing after settle
-  async cancel(){if(open){open=false;await q('DELETE FROM ai_usage WHERE id=$1',[rowId])}}};
+  // no answer: keep the price of the tries that timed out, if any; does nothing after settle
+  async cancel(lostUsd=0){
+   if(!open)return;
+   if(lostUsd)return this.settle(0,0,lostUsd);
+   open=false;await q('DELETE FROM ai_usage WHERE id=$1',[rowId]);
+  }};
 }
-module.exports={today,spentToday,reserve};
+module.exports={today,spentToday,reserve,watch};

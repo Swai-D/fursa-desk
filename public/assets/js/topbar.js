@@ -14,6 +14,10 @@ document.getElementById('page-topbar').innerHTML = `
   <div class="d-flex align-items-center">
     <a href="search.html" class="btn header-item us-mob align-items-center" aria-label="Search"><i class="bx bx-search-alt font-size-20"></i></a>
     <div class="dropdown d-inline-block">
+      <button type="button" class="btn header-item position-relative" data-bs-toggle="dropdown" aria-label="Reminders" id="bell"><i class="bx bx-bell font-size-22 align-middle"></i><span class="badge bg-danger rounded-pill fd-bell-count" id="bell-count" hidden></span></button>
+      <div class="dropdown-menu dropdown-menu-end fd-bell-menu"><h6 class="dropdown-header">Deadline reminders</h6><div id="bell-list"><div class="px-3 py-2 text-muted small">Loading…</div></div></div>
+    </div>
+    <div class="dropdown d-inline-block">
       <button type="button" class="btn header-item bg-light-subtle border-start border-end d-flex align-items-center" data-bs-toggle="dropdown" aria-label="Account menu">
         <span class="header-profile-user rounded-circle d-inline-flex align-items-center justify-content-center bg-primary-subtle text-primary fw-semibold" id="me-initial" aria-hidden="true"></span>
         <span class="d-none d-xl-inline-block ms-2 fw-medium" id="me-name"></span><i class="mdi mdi-chevron-down d-none d-xl-inline-block ms-1"></i>
@@ -28,6 +32,7 @@ document.getElementById('page-topbar').innerHTML = `
   </div>
 </div>`;
 document.body.setAttribute('data-sidebar-size','sm');
+document.querySelectorAll('[data-year]').forEach(x=>x.textContent=new Date().getFullYear());
 document.getElementById('sidebar-menu')?.addEventListener('click',e=>{
   const a=e.target.closest('a[href]'); if(!a||a.getAttribute('href')==='#')return;
   if(innerWidth<=991) document.body.classList.remove('sidebar-enable'); else document.body.setAttribute('data-sidebar-size','sm');
