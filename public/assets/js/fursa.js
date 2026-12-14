@@ -185,18 +185,23 @@ const settings=()=>title('Settings','Instagram accounts to watch and the filters
 const PAGES={dash,inbox,pipeline,opportunity:detail,calendar,docs,search,settings};
 
 // Toasts and dialogs, as in BRELA Desk.
+const TOAST_ICON={success:'bx-check-circle',error:'bx-error-circle',info:'bx-info-circle'};
 function toast(message,type='success'){
  let box=$('#toast-box');
  if(!box){document.body.insertAdjacentHTML('beforeend','<div id="toast-box" role="status"></div>');box=$('#toast-box')}
  const t=document.createElement('div');t.className='btoast '+type;
- t.innerHTML=`<i class="bx ${type==='success'?'bx-check-circle':'bx-info-circle'}"></i><span>${esc(message)}</span>`;
- box.append(t);setTimeout(()=>t.remove(),4200);
+ t.innerHTML=`<i class="bx ${TOAST_ICON[type]}"></i><div class="flex-grow-1">${esc(message)}</div><button type="button" class="bt-x" aria-label="Close message">&times;</button>`;
+ box.append(t);requestAnimationFrame(()=>t.classList.add('show'));
+ const close=()=>{t.classList.remove('show');setTimeout(()=>t.remove(),300)};
+ t.querySelector('.bt-x').onclick=close;setTimeout(close,type==='error'?8000:4200);
 }
+// A form pop-up, or, when "danger" is set, the centred "are you sure?" box with an icon.
 function dialog(heading,body,okText,onOk,danger){
- document.body.insertAdjacentHTML('beforeend',`<div class="modal fade" tabindex="-1" aria-labelledby="dlg-title"><div class="modal-dialog modal-dialog-centered"><form class="modal-content" novalidate>
-  <div class="modal-header"><h5 class="modal-title" id="dlg-title">${heading}</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
-  <div class="modal-body">${body}<div class="text-danger mt-2" role="alert" data-err></div></div>
-  <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-${danger?'danger':'primary'}">${okText}</button></div></form></div></div>`);
+ const fail='<div class="text-danger mt-2" role="alert" data-err></div>',cancel='<button type="button" class="btn btn-light px-4" data-bs-dismiss="modal">Cancel</button>';
+ const ok=`<button type="submit" class="btn btn-${danger?'danger':'primary'} px-4">${okText}</button>`;
+ document.body.insertAdjacentHTML('beforeend',`<div class="modal fade" tabindex="-1" aria-labelledby="dlg-title"><div class="modal-dialog modal-dialog-centered ${danger?'modal-sm':''}">${danger
+  ?`<form class="modal-content confirm-box danger" novalidate><div class="modal-body text-center pt-4"><div class="confirm-ico"><i class="bx ${okText==='Delete'?'bx-trash':'bx-x-circle'}"></i></div><h5 class="mb-2" id="dlg-title">${heading}</h5><div class="text-muted">${body}</div>${fail}</div><div class="modal-footer justify-content-center border-0 pt-0">${cancel}${ok}</div></form>`
+  :`<form class="modal-content" novalidate><div class="modal-header"><h5 class="modal-title" id="dlg-title">${heading}</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">${body}${fail}</div><div class="modal-footer">${cancel}${ok}</div></form>`}</div></div>`);
  const el=document.body.lastElementChild,modal=new bootstrap.Modal(el),form=el.querySelector('form'),back=document.activeElement;
  el.addEventListener('shown.bs.modal',()=>(el.querySelector('input,textarea')||el.querySelector('.modal-footer [data-bs-dismiss]')).focus());
  el.addEventListener('hidden.bs.modal',()=>{modal.dispose();el.remove();if(back?.isConnected)back.focus()});
@@ -302,7 +307,7 @@ let picker;
 function opportunityWidgets(){
  const i=ONE;if(!i)return;
  $('#stage').onchange=async e=>{const stage=e.target.value;await act(()=>change(i.id,{stage}),'Stage changed to '+stage);$('#stage')?.focus()};
- document.querySelectorAll('[data-chk]').forEach(x=>x.onchange=async()=>{const id=x.id,done=x.checked;await act(()=>api('PATCH','api/checklist/'+x.dataset.chk,{done}));document.getElementById(id)?.focus()});
+ document.querySelectorAll('[data-chk]').forEach(x=>x.onchange=async()=>{const id=x.id,done=x.checked;await act(()=>api('PATCH','api/checklist/'+x.dataset.chk,{done}),'Checklist saved');document.getElementById(id)?.focus()});
  document.querySelectorAll('[data-unchk]').forEach(x=>x.onclick=()=>act(()=>api('DELETE','api/checklist/'+x.dataset.unchk),'Requirement removed','info'));
  const adder=(form,field,url,key,message)=>{if($(form))$(form).onsubmit=async e=>{
   e.preventDefault();const input=$(field),button=e.target.querySelector('button');button.disabled=true;
@@ -342,7 +347,41 @@ function draw(){
  if(el.dataset.page==='opportunity')opportunityWidgets();
  if(window.feather)feather.replace();
 }
+// Search in the top bar with suggestions, as in BRELA Desk. Arrows pick one, Enter opens it.
+const mark=(text,q)=>{const i=text.toLowerCase().indexOf(q.toLowerCase());return i<0?esc(text):esc(text.slice(0,i))+'<mark>'+esc(text.slice(i,i+q.length))+'</mark>'+esc(text.slice(i+q.length))};
+function topSearch(){
+ const form=$('#uniSearch'),input=form.querySelector('input'),box=$('#us-box');
+ let chosen=-1,timer;
+ const options=()=>[...box.querySelectorAll('.us-item')];
+ const close=()=>{clearTimeout(timer);box.classList.remove('open');box.innerHTML='';chosen=-1;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant')};
+ const pick=step=>{
+  const all=options();if(!all.length)return;
+  chosen=chosen<0&&step<0?all.length-1:(chosen+step+all.length)%all.length;
+  all.forEach((a,i)=>{a.classList.toggle('sel',i===chosen);a.setAttribute('aria-selected',i===chosen)});
+  all[chosen].scrollIntoView({block:'nearest'});input.setAttribute('aria-activedescendant',all[chosen].id);
+ };
+ input.oninput=()=>{
+  close(); // old suggestions must never be opened for new text
+  const q=input.value.trim();if(q.length<2)return;
+  timer=setTimeout(async()=>{
+   let found;try{found=(await api('GET','api/opportunities?limit=8&q='+encodeURIComponent(q))).items}catch(e){return toast(e.message,'error')}
+   if(input.value.trim()!==q||document.activeElement!==input)return;
+   box.innerHTML=found.length?'<div class="us-head">Opportunities</div>'+found.map(i=>`<a class="us-item" role="option" aria-selected="false" id="us-${i.id}" href="${link(i)}"><i class="bx bx-briefcase"></i><span class="flex-grow-1 text-truncate"><span class="us-t">${mark(i.title,q)}</span><span class="us-s">${mark(i.organisation,q)} · ${i.stage}${i.deadline?' · '+fmt(i.deadline):''}</span></span><i class="bx bx-chevron-right us-go"></i></a>`).join(''):`<div class="us-empty">No matches for “${esc(q)}”</div>`;
+   box.classList.add('open');input.setAttribute('aria-expanded','true');
+  },220);
+ };
+ input.onkeydown=e=>{
+  if(e.key==='ArrowDown'){e.preventDefault();pick(1)}
+  else if(e.key==='ArrowUp'){e.preventDefault();pick(-1)}
+  else if(e.key==='Escape'){e.preventDefault();close()}
+  else if(e.key==='Enter'){const a=options()[Math.max(chosen,0)];if(a){e.preventDefault();location.href=a.getAttribute('href')}} // otherwise the form opens the results page
+ };
+ form.addEventListener('focusout',e=>{if(!form.contains(e.relatedTarget))close()});
+ box.onmousedown=e=>e.preventDefault(); // keeps the focus while a suggestion is clicked
+ if($('#page').dataset.page==='search')input.value=query('q');
+}
 if(window.Dropzone)Dropzone.autoDiscover=false;
 function start(){$('#page').innerHTML=card('',empty('Loading…'));refresh()}
+topSearch();
 start();
 })();
