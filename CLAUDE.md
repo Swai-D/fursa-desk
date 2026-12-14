@@ -17,3 +17,5 @@
 - Every paid call must respect the daily limit and be recorded in `ai_usage`. Set the price aside first with `reserve()` in `budget.js`. Tests use local stand-ins for Apify and the Claude API, never the real ones.
 - New opportunities from automation enter through `inbox.js`, always as `Inbox`.
 - Drafts (`drafts.js`) use only the founder's facts and mark gaps with `[NEEDED: …]`. Send Claude only the files the person ticked. A save is always a new version.
+- No inline `<script>` or `on…=` attributes: the content security policy blocks them.
+- A new API route needs a line in `tests/permissions.test.js`.

@@ -1,8 +1,8 @@
 // Response headers, same-origin check and password rules (from BRELA Desk).
 // secure cookies and HSTS unless this is clearly a local or test run
 const PROD=!['development','test'].includes(process.env.NODE_ENV);
-// Only this site, plus Google Fonts for the typeface. The pages still use a few inline scripts and styles.
-const CSP=["default-src 'self'","script-src 'self' 'unsafe-inline'","style-src 'self' 'unsafe-inline' https://fonts.googleapis.com","font-src 'self' data: https://fonts.gstatic.com","img-src 'self' data: blob:","connect-src 'self'","object-src 'none'","base-uri 'self'","form-action 'self'","frame-ancestors 'none'"].join('; ');
+// Only this site, plus Google Fonts for the typeface. No inline scripts; the template still needs inline styles.
+const CSP=["default-src 'self'","script-src 'self'","style-src 'self' 'unsafe-inline' https://fonts.googleapis.com","font-src 'self' data: https://fonts.gstatic.com","img-src 'self' data: blob:","connect-src 'self'","object-src 'none'","base-uri 'self'","form-action 'self'","frame-ancestors 'none'"].join('; ');
 const headers=(req,res,next)=>{
  res.set({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin','Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin','Permissions-Policy':'camera=(), geolocation=(), microphone=(), payment=(), usb=()','Content-Security-Policy':CSP});
  if(PROD)res.set('Strict-Transport-Security','max-age=31536000; includeSubDomains');

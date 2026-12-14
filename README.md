@@ -5,7 +5,7 @@ Opportunity tracker for founders: find funding and competition opportunities on 
 **Stack (same as BRELA Desk):** Node.js + Express, PostgreSQL, the Dason (Bootstrap 5) template in `public/`. No build step.
 
 ## Status
-Phase 5 is in place: Fursa Desk collects public Instagram posts, has Claude read them into your Inbox, and can ask Claude to draft an application. You edit the draft and submit it yourself.
+All six phases are built. Fursa Desk collects public Instagram posts, has Claude read them into your Inbox, reminds you of deadlines, and can ask Claude to draft an application. You edit the draft and submit it yourself.
 
 ## Run it on your computer
 You need Node 20.6 or newer and PostgreSQL (or Docker).
@@ -65,6 +65,30 @@ Set `INGEST_API_TOKEN` (32 characters or more). With that key, and only to add t
   `claude mcp add --transport http fursa-desk https://<your-app>/mcp --header "Authorization: Bearer <token>"`
 - Plain API: `POST /api/external/opportunities` with the same header and JSON such as `{"title":"…","organisation":"…","deadline":"2027-01-31"}`.
 
+## Deadline reminders
+The **bell** in the top bar lists work not yet submitted that closes within 14 days or has passed, and Inbox items closing within 7 days.
+
+The bell only shows while Fursa Desk is open. For a reminder on your phone, open an opportunity and press **Add to my calendar**: the file has reminders a week and a day before. Some calendar apps replace them with their own reminder times. If the deadline changes, add it again and delete the old event. No email or SMS is sent.
+
+## Backups
+Everything, documents included, is in the PostgreSQL database. Back up that one thing.
+
+**On Railway:** open the Postgres service, then **Backups**, and turn on the daily and weekly schedules. Check this yourself: depending on your plan, none may be on. Restore from the same tab, then press **Deploy**. Wiping a volume deletes its backups too, so also keep a copy of your own. ([Railway docs](https://docs.railway.com/volumes/backups))
+
+**Your own copy**, once a month or before a big change (use the database's public URL from Railway, and PostgreSQL tools of the same version as the server or newer):
+```
+pg_dump "<database URL>" -Fc -f fursa-YYYY-MM-DD.dump
+pg_restore --no-owner -d "<URL of a new, empty database>" fursa-YYYY-MM-DD.dump
+```
+A dump holds your documents and password hashes. Keep it private and never commit it. Try a restore now and then: an untested backup may not work.
+
+Keep a copy of the server variables in a password manager. They are not in the database.
+
+## Before you use it for real
+- Make the repository **private** (GitHub, Settings, General, Danger zone). It contains a paid template.
+- Use a long owner password that you use nowhere else.
+- Turn on backups.
+
 ## Test
 ```
 npm install
@@ -76,9 +100,16 @@ TEST_DATABASE_URL=postgres://postgres:fursa@localhost:5432/fursa_test npm test
 ## Security
 - Passwords are hashed with bcrypt. New people must replace their temporary password.
 - Sessions are kept on the server and end after 15 idle minutes. Locking or signing out closes all open tabs.
-- Repeated wrong passwords are blocked for 10 minutes.
+- Repeated wrong passwords are blocked for 10 minutes, at sign-in and when changing a password.
+- Pages run only scripts from this site.
+- Who may call each route is listed and tested in `tests/permissions.test.js`.
 - Every change is written to the audit log.
 - Documents (up to 15 MB) are stored in the database and are always downloaded, never opened in the page.
+
+**Known limits.**
+- Someone who knows your email can block your sign-in for 10 minutes at a time by guessing wrongly from several networks.
+- A post written to mislead Claude can affect what Claude says about it. Check the original post and link before you act.
+- There is no two-step sign-in.
 
 ## Roles
 | Role | Can do |
@@ -111,6 +142,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Calendar | Month and list views of deadlines | apps-calendar, FullCalendar |
 | Documents | Reusable files: upload, download, delete | Dropzone |
 | Search | Large centred top bar with suggestions (arrows, Enter), and a results page | BRELA Desk universal search |
+| Bell (every page) | Deadline reminders |
 | Settings | Watched accounts and hashtags, your profile, schedule, models, daily limit, run status | |
 
 ## Roadmap
@@ -118,5 +150,5 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 2. Backend: Express + PostgreSQL on Railway, login, roles, audit log, API
 3. Connect the UI to the API
 4. Instagram ingestion (Apify) and Claude analysis into the Inbox
-5. Claude drafts applications; you review and submit (this)
-6. Hardening: reminders, backups, security checks
+5. Claude drafts applications; you review and submit
+6. Hardening: reminders, backups, security checks (this)

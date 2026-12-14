@@ -49,8 +49,9 @@ async function read(s,report,halted){
   // the price is set aside first: a draft being written at the same time counts it too
   const money=await budget.reserve({model:s.model,estimate:claude.nextCallCost(s.model),cap:s.dailyCapUsd,rawPostId:post.id});
   if(!money){report.problems.push('Daily cost limit reached. Waiting posts are read tomorrow.');return}
+  const tries=budget.watch(),lost=()=>tries.lost*claude.nextCallCost(s.model);
   try{
-   const found=await claude.analyse(post,{model:s.model,profile:s.profile,today:today()},u=>money.settle(u.input,u.output,u.cost));
+   const found=await claude.analyse(post,{model:s.model,profile:s.profile,today:today(),fetch:tries.fetch},u=>money.settle(u.input,u.output,u.cost+lost()));
    troubles=0;
    if(!found.is_opportunity||!found.title){await mark(post,'skipped','Not an opportunity');continue}
    if(found.deadline&&found.deadline<today()){await mark(post,'skipped','Deadline already passed');continue}
@@ -60,11 +61,9 @@ async function read(s,report,halted){
    if(row)report.added++;else await mark(post,'skipped','Already in Fursa Desk');
   }catch(e){
    const kind=claude.failure(e);
-   if(!claude.timedOut(e))await money.cancel(); // no bill without an answer
+   await money.cancel(lost()); // only tries that timed out can still be billed
    if(kind==='refused'){report.problems.push(`Claude API: error ${e.status}. Check the key and your credit.`);console.error('Claude API:',e.message);return}
    console.error(`Post ${post.id}:`,e.message);
-   // no answer came back, but it may still be billed: count the worst case against the daily limit
-   if(claude.timedOut(e))await money.settle(0,0,claude.nextCallCost(s.model)*(claude.RETRIES+1));
    await q(`UPDATE raw_posts SET attempts=attempts+1,note=$2,status=CASE WHEN attempts+1>=${MAX_ATTEMPTS} THEN 'failed' ELSE 'new' END WHERE id=$1`,[post.id,String(e.message).slice(0,300).toWellFormed()]);
    report.problems.push('A post could not be analysed. It will be tried again.');
    // two server or network errors in a row mean the service is in trouble, not the posts

@@ -4,6 +4,8 @@ const {q,one,logged}=require('../db'),{fail,wrap,id,text}=require('../http'),{al
 const MAX=15*1024*1024;
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:MAX,files:1,fields:5,fieldSize:1000}});
 const COLUMNS='id,opportunity_id,name,mime,size,uploaded_by,created_at';
+// each download is held in memory, so one person gets a few at a time
+const AT_ONCE=4,downloading=new Map();
 
 module.exports=app=>{
  // ?library=1 lists only the reusable files that belong to no opportunity
@@ -25,6 +27,10 @@ module.exports=app=>{
  }));
  // Always sent as a download: an uploaded file is never opened as part of this site.
  app.get('/api/documents/:id',allow('data.read'),wrap(async(req,res)=>{
+  const who=req.user.id,busy=downloading.get(who)||0;
+  if(busy>=AT_ONCE)fail(429,'Too many downloads at once. Wait for one to finish.');
+  downloading.set(who,busy+1);
+  res.on('close',()=>downloading.set(who,downloading.get(who)-1));
   const doc=await one('SELECT name,data FROM documents WHERE id=$1',[id(req.params.id)])||fail(404,'Document not found');
   res.attachment(doc.name).type('application/octet-stream').send(doc.data);
  }));

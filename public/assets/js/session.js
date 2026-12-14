@@ -7,13 +7,15 @@ let me=null,lastSent=0,lastActive=Date.now(),leaving=false;
 const post=async url=>{const r=await fetch(url,{method:'POST'});await r.text();return r};
 // all open tabs share the time of the last activity, so one quiet tab does not lock a busy one
 const seen=()=>{let t=0;try{t=+localStorage.getItem(SHARED)||0}catch(e){}return Math.max(t,lastActive)};
-const go=page=>{leaving=true;location.href=page};
+// lets the page put unsaved text aside and clear itself before it is left
+const leave=why=>dispatchEvent(new CustomEvent('fursa:leave',{detail:why}));
+const go=page=>{leaving=true;leave(page==='lock.html'?'lock':'logout');location.href=page};
 // tells every other open tab to leave the page too
 const SIGNAL='fursa.signal';
 const tell=what=>{try{localStorage.setItem(SIGNAL,what+':'+Date.now())}catch(e){}};
 const remember=()=>{if(me)sessionStorage.setItem('fursa.lock',JSON.stringify({name:me.name,email:me.email}))};
 async function lock(){
- if(leaving)return;leaving=true;remember();tell('lock');
+ if(leaving)return;leaving=true;remember();tell('lock');leave('lock');
  try{await post('/api/session/lock')}catch(e){console.warn('Could not reach the server to lock the session')}
  location.href='lock.html';
 }
@@ -44,5 +46,5 @@ fetch('/api/me').then(async r=>{
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
 }).catch(()=>console.warn('Could not reach the server'));
 $('fd-lock').onclick=e=>{e.preventDefault();lock()};
-$('fd-logout').onclick=async e=>{e.preventDefault();leaving=true;sessionStorage.removeItem('fursa.lock');tell('logout');try{await post('/api/logout')}catch(x){}location.href='login.html'};
+$('fd-logout').onclick=async e=>{e.preventDefault();leaving=true;leave('logout');sessionStorage.removeItem('fursa.lock');tell('logout');try{await post('/api/logout')}catch(x){}location.href='login.html'};
 })();
