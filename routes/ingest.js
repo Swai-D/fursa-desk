@@ -1,11 +1,11 @@
 // Settings and the Instagram collection. Keys stay on the server: the page only learns whether they are set.
 const {q,one,tx}=require('../db'),{fail,wrap}=require('../http'),{allow}=require('../auth'),audit=require('../audit');
-const settings=require('../settings'),runner=require('../ingest/run'),source=require('../ingest/apify'),claude=require('../ingest/analyse');
+const settings=require('../settings'),runner=require('../ingest/run'),source=require('../ingest/apify'),llm=require('../ingest/llm');
 const external=require('./external');
 
 module.exports=app=>{
  app.get('/api/settings',allow('data.read'),wrap(async(req,res)=>res.json({...await settings.read(),
-  models:Object.entries(claude.MODELS).map(([id,m])=>({id,label:m.label}))})));
+  models:Object.entries(llm.MODELS).map(([id,m])=>({id,label:m.label,provider:llm.PROVIDERS[m.provider].name}))})));
  app.put('/api/settings',allow('sources.manage'),wrap(async(req,res)=>{
   await tx(async run=>{const fields=await settings.write(req.body,run);await audit(req.user,'update','settings',null,{fields},run)});
   res.json(await settings.read());
@@ -14,12 +14,14 @@ module.exports=app=>{
  app.get('/api/ingest',allow('data.read'),wrap(async(req,res)=>{
   await runner.tidy();
   const counts=await one("SELECT count(*) FILTER (WHERE status='new')::int AS waiting,count(*) FILTER (WHERE status='failed')::int AS failed FROM raw_posts");
-  res.json({apify:source.ready(),anthropic:claude.ready(),externalApi:external.enabled(),
+  const s=await settings.read();
+  res.json({apify:source.ready(),anthropic:llm.keySet('anthropic'),google:llm.keySet('google'),canRead:!runner.problem(s),externalApi:external.enabled(),
    spentTodayUsd:await runner.spentToday(),...counts,
    runs:await q('SELECT id,started_at,finished_at,status,new_posts,added,message FROM ingest_runs ORDER BY id DESC LIMIT 5')});
  }));
  app.post('/api/ingest/run',allow('sources.manage'),wrap(async(req,res)=>{
-  if(!runner.ready())fail(400,'Set APIFY_TOKEN and ANTHROPIC_API_KEY on the server first');
+  const missing=runner.problem(await settings.read());
+  if(missing)fail(400,missing);
   if(!await one('SELECT 1 FROM sources WHERE active LIMIT 1'))fail(400,'Add an Instagram account or hashtag first');
   const retryFailed=req.body.retryFailed===true;
   const started=await runner.start(async run=>{

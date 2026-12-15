@@ -5,13 +5,14 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --env-file=.env server.js",
-    "test": "node --test --test-concurrency=1 tests/api.test.js tests/ingest.test.js tests/drafts.test.js tests/permissions.test.js tests/ui.test.js"
+    "test": "node --test --test-concurrency=1 tests/api.test.js tests/ingest.test.js tests/drafts.test.js tests/gemini.test.js tests/permissions.test.js tests/ui.test.js"
   },
   "engines": {
     "node": ">=20.6"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
+    "@google/genai": "3.9.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.7",

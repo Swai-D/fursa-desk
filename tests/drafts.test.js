@@ -168,7 +168,7 @@ test('on the page: ask, edit, save, and go back to an older version',async()=>{
    assert.strictEqual(await box.inputValue(),reply);
    await page.getByText('1 place marked').waitFor();
    // the request form stays open while the page redraws
-   await page.getByText('Ask Claude for a new draft').click();
+   await page.getByText('Ask for a new draft').click();
    await page.getByLabel('New note').fill('Sample');await page.getByRole('button',{name:'Add note'}).click();
    await page.getByRole('button',{name:'Ask Claude to draft'}).waitFor();
    await box.fill('Sample page draft, edited.');
