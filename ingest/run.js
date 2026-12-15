@@ -1,15 +1,19 @@
-// One collection run: fetch new posts, drop repeats, let Claude read them, fill the Inbox.
+// One collection run: fetch new posts, drop repeats, let the AI read them, fill the Inbox.
 const crypto=require('crypto');
 const {pool,q,one,tx}=require('../db'),settings=require('../settings'),{addToInbox}=require('../inbox'),budget=require('../budget'),{today,spentToday}=budget;
-const source=require('./apify'),claude=require('./analyse');
+const source=require('./apify'),claude=require('./analyse'),llm=require('./llm');
 const LOCK=3,MAX_ATTEMPTS=3,PER_RUN=100,GIVE_UP_AFTER=2;
-const ready=()=>source.ready()&&claude.ready();
+// What is missing before a run can start, or null.
+const problem=s=>!source.ready()?'Set APIFY_TOKEN on the server first'
+ :llm.lineup(s.model,s.backupModel).length?null:`Set ${llm.provider(s.model).key} on the server first`;
+const name=model=>llm.provider(model).name;
 
 // Apify charges for every run, so the number of runs in a day is limited too.
 const runsToday=async()=>+(await one("SELECT count(*) AS n FROM ingest_runs WHERE (started_at AT TIME ZONE 'Africa/Dar_es_Salaam')::date=$1",[today()])).n;
-// Why no more posts can be read today, or null.
-async function noRoom(s){
- const next=claude.nextCallCost(s.model);
+// Why no more posts can be read today, or null. models: the ones that can still be tried.
+async function noRoom(s,models){
+ if(!models.length)return null;
+ const next=Math.min(...models.map(llm.nextCallCost));
  if(next>s.dailyCapUsd)return `The daily limit is too low to read even one post with this model. It needs at least US$ ${(Math.ceil(next*100)/100).toFixed(2)}.`;
  return await spentToday()+next>s.dailyCapUsd?'Daily cost limit reached. Waiting posts are read tomorrow.':null;
 }
@@ -39,35 +43,63 @@ async function collect(s,sources,report,halted){
 }
 
 const mark=(post,status,note,run=q)=>run('UPDATE raw_posts SET status=$2,note=$3 WHERE id=$1',[post.id,status,note]);
+// What the model found: skip it, or put it in the Inbox.
+async function keep(post,found,report){
+ if(!found.is_opportunity||!found.title)return mark(post,'skipped','Not an opportunity');
+ if(found.deadline&&found.deadline<today())return mark(post,'skipped','Deadline already passed');
+ // the opportunity and the post's mark are saved together, so a crash cannot make it be read again
+ const row=await addToInbox({...found,organisation:found.organisation||(post.author?'@'+post.author:'Not stated'),
+  description:clean(String(post.caption||'').slice(0,20000))||null,source_post_id:post.id},'instagram',run=>mark(post,'added',null,run));
+ if(row)report.added++;else await mark(post,'skipped','Already in Fursa Desk');
+}
+async function failPost(post,e,report){
+ console.error(`Post ${post.id}:`,e.message);
+ await q(`UPDATE raw_posts SET attempts=attempts+1,note=$2,status=CASE WHEN attempts+1>=${MAX_ATTEMPTS} THEN 'failed' ELSE 'new' END WHERE id=$1`,[post.id,String(e.message).slice(0,300).toWellFormed()]);
+ report.problems.push('A post could not be analysed. It will be tried again.');
+}
+// Reads the waiting posts. The first model is used; the backup (if set) takes over when the first one
+// has no key or credit, or is not answering. A model that fails twice is left alone for the rest of the run.
 async function read(s,report,halted){
  const waiting=await q(`SELECT * FROM raw_posts WHERE status='new' ORDER BY attempts,posted_at DESC NULLS LAST,id LIMIT ${PER_RUN}`);
- let troubles=0;
+ const models=llm.lineup(s.model,s.backupModel),down=new Set(),troubles=new Map();
+ const up=()=>models.filter(m=>!down.has(m));
  for(const post of waiting){
-  if(halted())return;
-  const full=await noRoom(s);
+  if(halted()||!up().length)return;
+  const full=await noRoom(s,up());
   if(full){report.problems.push(full);return}
-  // the price is set aside first: a draft being written at the same time counts it too
-  const money=await budget.reserve({model:s.model,estimate:claude.nextCallCost(s.model),cap:s.dailyCapUsd,rawPostId:post.id});
-  if(!money){report.problems.push('Daily cost limit reached. Waiting posts are read tomorrow.');return}
-  const tries=budget.watch(),lost=()=>tries.lost*claude.nextCallCost(s.model);
-  try{
-   const found=await claude.analyse(post,{model:s.model,profile:s.profile,today:today(),fetch:tries.fetch},u=>money.settle(u.input,u.output,u.cost+lost()));
-   troubles=0;
-   if(!found.is_opportunity||!found.title){await mark(post,'skipped','Not an opportunity');continue}
-   if(found.deadline&&found.deadline<today()){await mark(post,'skipped','Deadline already passed');continue}
-   // the opportunity and the post's mark are saved together, so a crash cannot make it be read again
-   const row=await addToInbox({...found,organisation:found.organisation||(post.author?'@'+post.author:'Not stated'),
-    description:clean(String(post.caption||'').slice(0,20000))||null,source_post_id:post.id},'instagram',run=>mark(post,'added',null,run));
-   if(row)report.added++;else await mark(post,'skipped','Already in Fursa Desk');
-  }catch(e){
-   const kind=claude.failure(e);
-   await money.cancel(lost()); // only tries that timed out can still be billed
-   if(kind==='refused'){report.problems.push(`Claude API: error ${e.status}. Check the key and your credit.`);console.error('Claude API:',e.message);return}
-   console.error(`Post ${post.id}:`,e.message);
-   await q(`UPDATE raw_posts SET attempts=attempts+1,note=$2,status=CASE WHEN attempts+1>=${MAX_ATTEMPTS} THEN 'failed' ELSE 'new' END WHERE id=$1`,[post.id,String(e.message).slice(0,300).toWellFormed()]);
-   report.problems.push('A post could not be analysed. It will be tried again.');
-   // two server or network errors in a row mean the service is in trouble, not the posts
-   if(kind==='unavailable'&&++troubles>=GIVE_UP_AFTER){report.problems.push('The Claude API is not answering. Trying again next run.');return}
+  let handled=false;
+  for(const model of up()){
+   if(down.has(model))continue;
+   // the price is set aside first: a draft being written at the same time counts it too
+   const money=await budget.reserve({model,estimate:llm.nextCallCost(model),cap:s.dailyCapUsd,rawPostId:post.id});
+   if(!money)continue;
+   const tries=budget.watch(),lost=()=>tries.lost*llm.nextCallCost(model);
+   try{
+    const found=await claude.analyse(post,{model,profile:s.profile,today:today(),fetch:tries.fetch},u=>money.settle(u.input,u.output,u.cost+lost()));
+    troubles.set(model,0);
+    if(model!==models[0])report.problems.push(`${name(models[0])} did not work, so ${name(model)} read some posts.`);
+    await keep(post,found,report);
+    handled=true;break;
+   }catch(e){
+    const kind=llm.failure(e);
+    await money.cancel(lost()); // only tries that timed out can still be billed
+    if(kind==='post'){await failPost(post,e,report);handled=true;break}
+    console.error(`${name(model)} API:`,e.message);
+    const others=up().some(m=>m!==model);
+    if(kind==='refused'){down.add(model);report.problems.push(`${name(model)} API: error ${e.status}. Check the key and your credit.`)}
+    else{
+     // server or network trouble: with no other model the post takes the blame (it may be the cause)
+     const n=(troubles.get(model)||0)+1;troubles.set(model,n);
+     if(!others){await failPost(post,e,report);handled=true}
+     // two in a row mean the service is in trouble, not the posts
+     if(n>=GIVE_UP_AFTER){down.add(model);report.problems.push(`The ${name(model)} API is not answering. Trying again next run.`)}
+     if(handled)break;
+    }
+   }
+  }
+  if(!handled){
+   if(!up().length)return; // every model is down, and that has been reported
+   report.problems.push('Daily cost limit reached. Waiting posts are read tomorrow.');return;
   }
  }
 }
@@ -115,7 +147,7 @@ async function start(onStart){
   const report={newPosts:0,added:0,problems:[]},halted=()=>stopping||lock.lost;
   let status='done';
   try{
-   const full=await noRoom(s);
+   const full=problem(s)||await noRoom(s,llm.lineup(s.model,s.backupModel));
    // nothing is collected (and paid for) when nothing more can be read today
    if(full)report.problems.push(full);
    else{
@@ -142,7 +174,7 @@ async function stop(wait=25000){
 async function tick(){
  await tidy();
  const s=await settings.read();
- if(!s.intervalHours||!ready())return;
+ if(!s.intervalHours||problem(s))return;
  if(!await one('SELECT 1 FROM sources WHERE active LIMIT 1'))return;
  const last=await one('SELECT started_at FROM ingest_runs ORDER BY id DESC LIMIT 1');
  if(last&&Date.now()-last.started_at.getTime()<s.intervalHours*36e5)return;
@@ -152,4 +184,4 @@ function schedule(){
  const every=+process.env.INGEST_TICK_MS||(process.env.NODE_ENV==='test'?0:5*60000);
  if(every)setInterval(()=>tick().catch(e=>console.error('Scheduler:',e.message)),every).unref();
 }
-module.exports={start,stop,tidy,schedule,ready,spentToday,contentHash};
+module.exports={start,stop,tidy,schedule,problem,spentToday,contentHash};

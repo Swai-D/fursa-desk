@@ -1,18 +1,8 @@
-// Asks Claude whether one post announces an opportunity, and returns checked fields.
-const Anthropic=require('@anthropic-ai/sdk');
-const {date,webUrl}=require('../http');
-
-// US dollars per million tokens. Check https://platform.claude.com/docs/en/about-claude/pricing when you change models.
-const MODELS={
- 'claude-haiku-5-5':{label:'Claude Haiku 5.5 (cheapest)',input:0.10,output:0.50,long:{over:100000,input:0.50,output:2.50}},
- 'claude-sonnet-5-5':{label:'Claude Sonnet 5.5',input:2,output:10},
- 'claude-opus-5-5':{label:'Claude Opus 5.5 (most expensive)',input:4,output:20}};
-const MAX_TOKENS=4000,RETRIES=2;
-// some models charge more for very long prompts
-const cost=(model,input,output)=>{const m=MODELS[model],p=m.long&&input>m.long.over?m.long:m;return (input*p.input+output*p.output)/1e6};
-// a generous guess for one more post, so the daily limit is not passed
-const nextCallCost=model=>cost(model,12000,MAX_TOKENS);
-const ready=()=>!!process.env.ANTHROPIC_API_KEY;
+// Asks the chosen AI model whether one post announces an opportunity, and returns checked fields.
+const {date,webUrl}=require('../http'),llm=require('./llm');
+const {MODELS,RETRIES,cost,nextCallCost,failure,timedOut}=llm;
+// ready(): is a key set for this model, or (with no model) for any provider
+const ready=model=>model?llm.ready(model):llm.keySet('anthropic')||llm.keySet('google');
 
 const str={type:'string'},orNull=type=>({anyOf:[type,{type:'null'}]});
 const PROPERTIES={
@@ -54,13 +44,13 @@ async function picture(address){
   const type=String(res.headers.get('content-type')).split(';')[0];
   if(!res.ok||!['image/jpeg','image/png','image/webp','image/gif'].includes(type)||+res.headers.get('content-length')>MAX_IMAGE)return null;
   const data=Buffer.from(await res.arrayBuffer());
-  return data.length&&data.length<=MAX_IMAGE?{type:'image',source:{type:'base64',media_type:type,data:data.toString('base64')}}:null;
+  return data.length&&data.length<=MAX_IMAGE?{mime:type,data:data.toString('base64')}:null;
  }catch{return null}
 }
 
 const clip=(v,n)=>String(v||'').replace(/\0/g,'').trim().slice(0,n).toWellFormed(); // never half an emoji
 const safe=fn=>{try{return fn()}catch{return null}};
-// Claude's answer is checked like any other input before it is saved.
+// The model's answer is checked like any other input before it is saved.
 function checked(r){
  const currency=clip(r.currency,3).toUpperCase(),amount=typeof r.amount==='number'&&r.amount>=0&&r.amount<=1e13?r.amount:null;
  return {is_opportunity:r.is_opportunity===true,
@@ -76,27 +66,13 @@ function checked(r){
 
 // onUsage is called for every billed reply, also one that turns out to be unusable.
 async function analyse(post,{model,profile,today,fetch},onUsage){
- const client=new Anthropic({apiKey:process.env.ANTHROPIC_API_KEY,maxRetries:RETRIES,...(fetch&&{fetch}),timeout:+process.env.ANTHROPIC_TIMEOUT_MS||90000});
  const image=await picture(post.image_urls?.[0]);
  const text=`Posted by: ${post.author||'unknown'}\nPost date: ${post.posted_at?new Date(post.posted_at).toISOString().slice(0,10):'unknown'}\n<caption>\n${clip(post.caption,8000)}\n</caption>`;
- const reply=await client.messages.create({model,max_tokens:MAX_TOKENS,system:system(profile,today),
-  output_config:{effort:'low',format:{type:'json_schema',schema:SCHEMA}},
-  messages:[{role:'user',content:[...(image?[image]:[]),{type:'text',text}]}]});
- const u=reply.usage||{},input=(u.input_tokens||0)+(u.cache_creation_input_tokens||0)+(u.cache_read_input_tokens||0),output=u.output_tokens||0;
- await onUsage({input,output,cost:cost(model,input,output)});
- if(reply.stop_reason==='refusal')throw new Error('Claude declined to analyse this post');
- if(reply.stop_reason==='max_tokens')throw new Error('Claude’s answer was cut off');
- const block=reply.content.find(b=>b.type==='text');
- return checked(JSON.parse(block.text));
+ const reply=await llm.json(model,{system:system(profile,today),image,text},{schema:SCHEMA,fetch});
+ await onUsage({input:reply.input,output:reply.output,cost:cost(model,reply.input,reply.output)});
+ const name=llm.provider(model).name;
+ if(reply.stop==='refusal')throw new Error(`${name} declined to analyse this post`);
+ if(reply.stop==='cut')throw new Error(`${name}’s answer was cut off`);
+ return checked(JSON.parse(reply.text));
 }
-// What went wrong decides what happens next:
-//  'refused'      key, credit or limit: every post would fail, so stop and do not count it against the post
-//  'unavailable'  server or network trouble, which one difficult post can also cause
-//  'post'         this post
-const failure=e=>{
- if(!(e instanceof Anthropic.APIError))return 'post';
- if([401,402,403,404,429].includes(e.status)||/credit balance|billing/i.test(e.message))return 'refused';
- return !e.status||e.status>=500?'unavailable':'post';
-};
-const timedOut=e=>e instanceof Anthropic.APIConnectionTimeoutError;
 module.exports={MODELS,SCHEMA,RETRIES,analyse,checked,cost,nextCallCost,ready,failure,timedOut,imageHost};

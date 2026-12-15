@@ -1,11 +1,11 @@
 # Fursa Desk
 
-Opportunity tracker for founders: find funding and competition opportunities on Instagram, triage them with Claude, and track every application from review to result.
+Opportunity tracker for founders: find funding and competition opportunities on Instagram, triage them with AI (Claude or Gemini), and track every application from review to result.
 
 **Stack (same as BRELA Desk):** Node.js + Express, PostgreSQL, the Dason (Bootstrap 5) template in `public/`. No build step.
 
 ## Status
-All six phases are built. Fursa Desk collects public Instagram posts, has Claude read them into your Inbox, reminds you of deadlines, and can ask Claude to draft an application. You edit the draft and submit it yourself.
+All six phases are built. Fursa Desk collects public Instagram posts, has an AI model (Claude or Gemini) read them into your Inbox, reminds you of deadlines, and can ask the AI to draft an application. You edit the draft and submit it yourself. If one AI provider fails, you can set the other as a backup.
 
 ## Run it on your computer
 You need Node 20.6 or newer and PostgreSQL (or Docker).
@@ -29,34 +29,44 @@ The pages can no longer be opened as plain files. They need the server.
 | `JWT_SECRET` | a long random value (`openssl rand -hex 32`) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | the first owner; used only while there are no users |
 
-Do not set `NODE_ENV=development` on Railway. Without it, cookies are sent over HTTPS only. `APIFY_TOKEN`, `ANTHROPIC_API_KEY` and `INGEST_API_TOKEN` are optional (see below). `ENCRYPTION_KEY` is not used.
+Do not set `NODE_ENV=development` on Railway. Without it, cookies are sent over HTTPS only. `APIFY_TOKEN`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and `INGEST_API_TOKEN` are optional (see below). You need the key of each AI provider you choose in Settings. `ENCRYPTION_KEY` is not used.
 
 ## Instagram collection
 Collection is off until you add the keys and something to watch.
 
-1. Add `APIFY_TOKEN` (from the Apify Console) and `ANTHROPIC_API_KEY` (from the Claude Console) to the server variables, and restart.
+1. Add `APIFY_TOKEN` (from the Apify Console) and an AI key to the server variables, and restart: `ANTHROPIC_API_KEY` (Claude Console) for Claude, `GEMINI_API_KEY` ([Google AI Studio](https://aistudio.google.com)) for Gemini. Add both to use one as the backup of the other.
 2. Sign in as an owner and open **Settings**. Add public accounts or hashtags, and describe yourself and your ventures. Claude judges fit from that text.
 3. Press **Run now** to try it. After that it runs by itself (once a day unless you change it).
 
-For each new post: it is stored once (same address or same words counts once), Claude reads the text and the first picture, and if it is an open opportunity it appears in the Inbox. A post that cannot be read is tried three times.
+For each new post: it is stored once (same address or same words counts once), the AI reads the text and the first picture, and if it is an open opportunity it appears in the Inbox. A post that cannot be read is tried three times.
 
-**Cost.** Apify charges per post it returns, so Settings limits the runs in a day (4 to start) and shows the most posts that can mean. Claude charges per token; Settings has a daily limit (US$ 1 to start) and shows today's spend. The prices used for the limit are in `ingest/analyse.js`; check them if Anthropic changes its prices.
+**Cost.** Apify charges per post it returns, so Settings limits the runs in a day (4 to start) and shows the most posts that can mean. The AI charges per token; Settings has one daily limit for both providers (US$ 1 to start) and shows today's spend. The prices used for the limit are in `ingest/llm.js`. Check them against the providers' price pages now and whenever a price changes: if a price there is too low, the real bill can pass the limit.
 
 **Instagram's rules.** The collection reads public pages without signing in to Instagram. Instagram's terms restrict automated collection without permission, so this carries a risk you accept by turning it on. Keep the number of accounts and runs small.
 
 To use another collection service, write a module like `ingest/apify.js` with `ready()` and `fetchPosts()`.
 
 ## Application drafts
-Open an opportunity and find **Application draft**. It needs `ANTHROPIC_API_KEY`.
+Open an opportunity and find **Application draft**. It needs the key of the model chosen in Settings.
 
-1. Paste the application questions, if there are any. Without them Claude writes an application letter.
-2. Tick the files Claude may use, such as your company profile or pitch deck. PDF, text and pictures work. Save Word and PowerPoint files as PDF first. Up to 10 files and 15 MB.
-3. Press **Ask Claude to draft**. Where Claude lacks a fact it writes `[NEEDED: …]`.
+1. Paste the application questions, if there are any. Without them the AI writes an application letter.
+2. Tick the files the AI may use, such as your company profile or pitch deck. PDF, text and pictures work. Save Word and PowerPoint files as PDF first. Up to 10 files and 15 MB (12 MB with Gemini).
+3. Press **Ask Claude to draft** (or Gemini, whichever writes first). Where it lacks a fact it writes `[NEEDED: …]`.
 4. Edit, **Save changes** (each save is a new version), then **Copy** or **Download**. Fursa Desk never submits anything.
 
-**What is sent to Anthropic:** your profile from Settings, the opportunity, its checklist and notes, your questions and instructions, and only the files you tick.
+**What is sent:** your profile from Settings, the opportunity, its checklist and notes, your questions and instructions, and only the files you tick. They go to Anthropic (Claude) or Google (Gemini), whichever model is chosen, and to the backup's company only if the first model fails. The draft form says which.
 
 **Cost.** Drafts and post reading share one daily limit. Before a draft starts, its highest possible price is set aside, so a draft is refused when too little of the limit is left. Choose the drafting model in Settings (Claude Sonnet 5.5 to start).
+
+## Claude and Gemini
+Settings has four model choices: which model **reads posts**, which **writes drafts**, and a **backup** for each. Backups start off.
+
+- A backup is used only when the first model has no key or no credit, hits a limit, or is not answering. It is not used when the problem is your request (for example a Word file).
+- A model that fails twice in a run is left alone for the rest of that run, so one slow day costs little.
+- The run result and the draft message say when a backup was used.
+- Calls that failed without an answer are not charged to the daily limit, except tries that timed out, which may still be billed by the provider.
+- Gemini: use a key whose Google project has **billing turned on**. For free keys Google says it may use what you send to improve its products. Your documents and profile would be part of that. Prices and model names change often; they are in `ingest/llm.js`.
+- Gemini models marked *preview* can be changed or withdrawn by Google. If one stops working, pick another in Settings, or edit the list in `ingest/llm.js`.
 
 ## Let Claude add opportunities
 Set `INGEST_API_TOKEN` (32 characters or more). With that key, and only to add to the Inbox:
@@ -108,7 +118,7 @@ TEST_DATABASE_URL=postgres://postgres:fursa@localhost:5432/fursa_test npm test
 
 **Known limits.**
 - Someone who knows your email can block your sign-in for 10 minutes at a time by guessing wrongly from several networks.
-- A post written to mislead Claude can affect what Claude says about it. Check the original post and link before you act.
+- A post written to mislead the AI can affect what it says about it. Check the original post and link before you act.
 - There is no two-step sign-in.
 
 ## Roles

@@ -207,13 +207,13 @@ const sendRows=()=>DRAFTS.files.map(f=>`<div class="form-check"><input class="fo
 const wireSend=()=>document.querySelectorAll('[data-send]').forEach(x=>x.onchange=()=>x.checked?ticked.add(+x.dataset.send):ticked.delete(+x.dataset.send));
 function draftCard(){
  const d=current(),write=canWrite(),busy=asking||DRAFTS.writing;
- const ask=write?`<details class="mb-3" id="ask-box" ${!d||busy||askOpen?'open':''}><summary class="fw-semibold mb-2">${d?'Ask Claude for a new draft':'Ask Claude to write the first draft'}</summary>
+ const ask=write?`<details class="mb-3" id="ask-box" ${!d||busy||askOpen?'open':''}><summary class="fw-semibold mb-2">${d?'Ask for a new draft':'Ask for the first draft'}</summary>
   <label class="form-label" for="ask-questions">Application questions (paste them here)</label><textarea class="form-control mb-2" id="ask-questions" data-keep rows="4" maxlength="10000" placeholder="Leave empty for an application letter"></textarea>
-  <label class="form-label" for="ask-more">Anything else Claude should know (optional)</label><input class="form-control mb-2" id="ask-more" data-keep maxlength="2000" placeholder="For example: keep each answer under 150 words">
+  <label class="form-label" for="ask-more">Anything else to keep in mind (optional)</label><input class="form-control mb-2" id="ask-more" data-keep maxlength="2000" placeholder="For example: keep each answer under 150 words">
   <fieldset class="mb-2"><legend class="form-label font-size-13">Files to use</legend><div id="send-files">${sendRows()}</div></fieldset>
-  <p class="small text-muted">Your profile, this opportunity, your notes and the ticked files are sent to Claude (Anthropic).</p>
-  <button type="button" class="btn btn-primary" id="ask-claude" ${busy||!DRAFTS.ready?'disabled':''}><i class="bx ${busy?'bx-loader-alt bx-spin':'bx-bot'} me-1"></i>${busy?'Claude is writing…':'Ask Claude to draft'}</button>
-  ${DRAFTS.ready?(busy?'<span class="small text-muted ms-2">This can take a minute or two.</span>':''):'<p class="small text-muted mt-2 mb-0">Set ANTHROPIC_API_KEY on the server to use this.</p>'}</details>`:'';
+  <p class="small text-muted">Your profile, this opportunity, your notes and the ticked files are sent to ${esc(DRAFTS.senders[0]||'the AI')}${DRAFTS.senders[1]?`. If that fails, they are sent to ${esc(DRAFTS.senders[1])} instead`:''}.</p>
+  <button type="button" class="btn btn-primary" id="ask-claude" ${busy||!DRAFTS.ready?'disabled':''}><i class="bx ${busy?'bx-loader-alt bx-spin':'bx-bot'} me-1"></i>${busy?`${esc(DRAFTS.writer)} is writing…`:`Ask ${esc(DRAFTS.writer)} to draft`}</button>
+  ${DRAFTS.ready?(busy?'<span class="small text-muted ms-2">This can take a minute or two.</span>':''):`<p class="small text-muted mt-2 mb-0">${esc(DRAFTS.setup)}</p>`}</details>`:'';
  const versions=d?`<div class="d-flex align-items-center gap-2 mb-2"><label class="mb-0 small" for="draft-version">Version</label><select class="form-select form-select-sm w-auto" id="draft-version">${DRAFTS.versions.map(v=>`<option value="${v.version}" ${v===d?'selected':''}>${v.version} · ${esc(v.author||'Removed user')} · ${fmtDay(new Date(v.created_at))}</option>`).join('')}</select></div>
   <textarea class="form-control mb-1" id="draft-body" data-draft rows="18" maxlength="100000" aria-label="Draft text" ${write?'':'readonly'}>${esc(unsaved.get(d.version)??d.body)}</textarea>
   <p class="small text-warning mb-2" id="draft-gaps">${gapText(d.body)}</p>
@@ -230,9 +230,12 @@ function draftWidgets(){
   const sent={questions:$('#ask-questions').value,instructions:$('#ask-more').value,documentIds:DRAFTS.files.filter(f=>ticked.has(f.id)&&f.readable).map(f=>f.id)};
   asking=true;draw();
   let problem;
-  try{await api('POST',url+'/generate',sent);shown=null;askOpen=false}catch(e){problem=e.message}
+  let made;
+  try{made=await api('POST',url+'/generate',sent);shown=null;askOpen=false}catch(e){problem=e.message}
   asking=false;await refresh();
-  if(problem)toast(problem,'error');else toast('Draft ready. Check it carefully.');
+  if(problem)toast(problem,'error');
+  else if(made.backupUsed)toast(`${made.firstWriter} could not write this, so ${made.writer} did. Check it carefully.`,'info');
+  else toast('Draft ready. Check it carefully.');
  };
  // someone else (or another tab) is writing: look again shortly
  if(DRAFTS.writing&&!asking)setTimeout(async()=>{try{DRAFTS=await api('GET',url);draw()}catch(e){console.warn(e.message)}},5000);
@@ -303,14 +306,14 @@ const isOwner=()=>ME.role==='owner';
 const HOURS={0:'Off (only "Run now")',6:'Every 6 hours',12:'Every 12 hours',24:'Once a day',72:'Every 3 days',168:'Once a week'};
 function collectStatus(){
  const c=COLLECT,last=c.runs[0],going=last?.status==='running';
- const key=(ok,name)=>`<li>${badge(ok?'Set':'Missing',ok?'success':'warning')} <code>${name}</code></li>`;
+ const key=(ok,name,needed=true)=>`<li>${badge(ok?'Set':needed?'Missing':'Not set',ok?'success':needed?'warning':'secondary')} <code>${name}</code></li>`;
  const tone={done:'success',running:'info',problems:'warning',failed:'danger',stopped:'secondary'};
  const runs=c.runs.map(r=>`<li class="list-group-item px-0"><div class="d-flex justify-content-between gap-2"><span>${new Date(r.started_at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</span>${badge(r.status,tone[r.status])}</div><div class="small text-muted">${plural(r.new_posts,'new post')}, ${r.added} added to Inbox</div>${r.message?`<div class="small fd-pre">${esc(r.message)}</div>`:''}</li>`).join('');
- return `<ul class="list-unstyled mb-2">${key(c.apify,'APIFY_TOKEN')}${key(c.anthropic,'ANTHROPIC_API_KEY')}</ul>
- ${c.apify&&c.anthropic?'':'<p class="small text-muted">Set the missing keys in your server variables (Railway), then restart. They are never typed into this page.</p>'}
- <p class="mb-2">Claude cost today: <b>US$ ${c.spentTodayUsd.toFixed(4)}</b></p>
+ return `<ul class="list-unstyled mb-2">${key(c.apify,'APIFY_TOKEN')}${key(c.anthropic,'ANTHROPIC_API_KEY',false)}${key(c.google,'GEMINI_API_KEY',false)}</ul>
+ ${c.apify&&c.canRead?'':'<p class="small text-muted">Set what is missing in your server variables (Railway), then restart. You need APIFY_TOKEN and the key of the AI model chosen in Settings. Keys are never typed into this page.</p>'}
+ <p class="mb-2">AI cost today: <b>US$ ${c.spentTodayUsd.toFixed(4)}</b></p>
  ${c.waiting?`<p class="small text-muted mb-2">${plural(c.waiting,'post is','posts are')} waiting to be read.</p>`:''}
- ${isOwner()?`<button type="button" class="btn btn-primary me-2" id="run-now" ${going||!c.apify||!c.anthropic?'disabled':''}>${going?'Running…':'Run now'}</button>${c.failed?`<button type="button" class="btn btn-light" id="run-again">Retry ${plural(c.failed,'failed post')}</button>`:''}`:''}
+ ${isOwner()?`<button type="button" class="btn btn-primary me-2" id="run-now" ${going||!c.apify||!c.canRead?'disabled':''}>${going?'Running…':'Run now'}</button>${c.failed?`<button type="button" class="btn btn-light" id="run-again">Retry ${plural(c.failed,'failed post')}</button>`:''}`:''}
  <ul class="list-group list-group-flush mt-3">${runs||'<li class="list-group-item px-0 fd-empty">No runs yet.</li>'}</ul>`;
 }
 function settings(){
@@ -319,12 +322,14 @@ function settings(){
  const add=isOwner()?`<form class="d-flex flex-wrap gap-2 mt-3" id="source-form"><select class="form-select w-auto" id="source-kind" data-keep aria-label="Kind"><option value="account">Account</option><option value="hashtag">Hashtag</option></select><input class="form-control flex-grow-1 w-auto" id="source-name" data-keep maxlength="101" placeholder="Name, without @ or #" aria-label="Account or hashtag name" required><button class="btn btn-primary">Add</button></form>`:'';
  const num=(name,label,extra)=>`<div class="col-sm-6 mb-3"><label class="form-label" for="s-${name}">${label}</label><input class="form-control" type="number" id="s-${name}" name="${name}" value="${s[name]}" data-keep ${extra} ${off}></div>`;
  const select=(name,label,options)=>`<div class="col-sm-6 mb-3"><label class="form-label" for="s-${name}">${label}</label><select class="form-select" id="s-${name}" name="${name}" data-keep ${off}>${options.map(([v,text])=>`<option value="${v}" ${String(v)===String(s[name])?'selected':''}>${esc(text)}</option>`).join('')}</select></div>`;
+const models=s.models.map(m=>[m.id,m.label]);
  const hours=Object.entries({...HOURS,...(HOURS[s.intervalHours]?{}:{[s.intervalHours]:`Every ${s.intervalHours} hours`})});
- const form=`<form id="settings-form" novalidate><label class="form-label" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="6" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><p class="small text-muted">Claude judges how well each opportunity fits this. Add what you build, where you are registered, your stage and team, and your other ventures.</p>
-  <div class="row">${select('intervalHours','Collect automatically',hours)}${num('runsPerDay','Most runs in a day','min="1" max="24"')}${select('model','Model that reads posts',s.models.map(m=>[m.id,m.label]))}${select('draftModel','Model that writes drafts',s.models.map(m=>[m.id,m.label]))}${num('postsPerSource','Posts per account or hashtag','min="1" max="50"')}${num('maxAgeDays','Look back (days)','min="1" max="90"')}${num('dailyCapUsd','Daily Claude limit (US$)','min="0" max="100" step="0.1"')}</div>
+ const form=`<form id="settings-form" novalidate><label class="form-label" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="6" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><p class="small text-muted">The AI judges how well each opportunity fits this. Add what you build, where you are registered, your stage and team, and your other ventures.</p>
+  <div class="row">${select('intervalHours','Collect automatically',hours)}${num('runsPerDay','Most runs in a day','min="1" max="24"')}${select('model','Model that reads posts',models)}${select('backupModel','Backup for reading posts',[['','None (no backup)'],...models])}${select('draftModel','Model that writes drafts',models)}${select('backupDraftModel','Backup for drafts',[['','None (no backup)'],...models])}${num('postsPerSource','Posts per account or hashtag','min="1" max="50"')}${num('maxAgeDays','Look back (days)','min="1" max="90"')}${num('dailyCapUsd','Daily AI limit (US$)','min="0" max="100" step="0.1"')}</div>
+  <p class="small text-muted">A backup is used only when the first model has no key or credit, or is not answering. Posts, your profile and ticked files then go to that provider instead (Claude: Anthropic, Gemini: Google). Use a Gemini key with billing turned on: Google may use content sent with a free key to improve its products. Prices are in <code>ingest/llm.js</code>.</p>
   <p class="small text-muted">Apify charges for each post: at most ${s.runsPerDay} runs × ${plural(SOURCES.filter(x=>x.active).length,'watched source')} × ${s.postsPerSource} posts = ${s.runsPerDay*SOURCES.filter(x=>x.active).length*s.postsPerSource} posts a day.</p>
   ${isOwner()?'<button class="btn btn-primary">Save settings</button>':'<p class="text-muted mb-0">Only an owner can change these.</p>'}</form>`;
- return title('Settings','What to watch on Instagram, and how Claude reads it')+`<div class="row"><div class="col-xl-7">${card('Watched on Instagram',`<p class="text-muted small">Public accounts and hashtags only.</p><ul class="list-group list-group-flush">${list}</ul>${add}`)}${card('Claude',form)}</div>
+ return title('Settings','What to watch on Instagram, and how the AI reads it')+`<div class="row"><div class="col-xl-7">${card('Watched on Instagram',`<p class="text-muted small">Public accounts and hashtags only.</p><ul class="list-group list-group-flush">${list}</ul>${add}`)}${card('AI models',form)}</div>
   <div class="col-xl-5">${card('Collection',`<div id="ingest-status">${collectStatus()}</div>`)}</div></div>`;
 }
 let poll;

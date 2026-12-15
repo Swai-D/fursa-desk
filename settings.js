@@ -1,9 +1,12 @@
 // The few things the owner can change on the Settings page.
-const {q,one}=require('./db'),{fail,text}=require('./http'),{MODELS}=require('./ingest/analyse');
+const {q,one}=require('./db'),{fail,text}=require('./http'),{MODELS}=require('./ingest/llm');
 const DEFAULTS={
  profile:'Odessa Lab Technologies: a software company in Tanzania.',
  model:'claude-haiku-5-5',
  draftModel:'claude-sonnet-5-5', // writing needs a stronger model than sorting posts
+ // used only when the first model fails (no key, no credit, not answering). Empty means no backup.
+ backupModel:'',
+ backupDraftModel:'',
  dailyCapUsd:1,
  intervalHours:24,    // 0 turns the automatic run off
  runsPerDay:4,        // limits what Apify can charge
@@ -11,10 +14,13 @@ const DEFAULTS={
  maxAgeDays:14};
 const number=(label,min,max,whole=true)=>v=>{if(typeof v!=='number'||!(v>=min&&v<=max)||(whole&&!Number.isInteger(v)))fail(400,`${label} must be a ${whole?'whole ':''}number from ${min} to ${max}`);return v};
 function known(v){if(!Object.hasOwn(MODELS,v))fail(400,'Choose a model from the list');return v}
+function optional(v){return v===''?v:known(v)}
 const RULES={
  profile:v=>text(v,'Profile',{max:5000,required:true}),
  model:known,
  draftModel:known,
+ backupModel:optional,
+ backupDraftModel:optional,
  dailyCapUsd:number('Daily limit',0,100,false),
  intervalHours:number('Hours between runs',0,720),
  runsPerDay:number('Runs per day',1,24),
