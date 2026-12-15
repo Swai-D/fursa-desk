@@ -253,6 +253,62 @@ test('a new opportunity needs its details, and typed text is never run as HTML',
  await ctx.close();
 });
 
+test('an opportunity can be edited and deleted, and a member cannot delete',async()=>{
+ const made=(await api.post('api/opportunities',{title:'Sample: To change',organisation:'Sample Org',eligibility:['Old rule'],stage:'Reviewing'})).data.id;
+ for(const size of Object.keys(SIZES)){
+  const {page,errors,ctx}=await open('opportunity.html?id='+made,size);
+  await page.getByRole('button',{name:'Edit details'}).click();
+  const box=page.locator('.modal.show');
+  await box.getByLabel('Name').fill('');
+  await box.getByRole('button',{name:'Save changes'}).click();
+  assert.strictEqual(await box.locator('[data-err]').innerText(),'Enter the name.');
+  await box.getByLabel('Name').fill('Sample: Changed <b>name</b>');
+  await box.getByLabel('Deadline').fill(day(20));
+  await box.getByLabel('Amount (optional)').fill('1500');
+  await box.getByLabel('Currency').fill('usd');
+  await box.getByLabel('Application link').fill('not a link');
+  await box.getByRole('button',{name:'Save changes'}).click();
+  await box.locator('[data-err]',{hasText:/link/i}).waitFor(); // the server's message, the box stays open
+  await box.getByLabel('Application link').fill('https://example.com/apply');
+  await box.getByLabel('Eligibility').fill('First rule\n\n  Second rule  ');
+  await box.getByRole('button',{name:'Save changes'}).click();
+  await toast(page,'Details saved');
+  await page.getByRole('heading',{name:'Sample: Changed <b>name</b>'}).waitFor();
+  assert.strictEqual(await page.locator('h4 b,.page-title b').count(),0,'typed text is not HTML');
+  assert.deepStrictEqual(await sql('SELECT title,deadline::text,amount::float,currency,application_url,eligibility FROM opportunities WHERE id=$1',[made]),
+   [{title:'Sample: Changed <b>name</b>',deadline:day(20),amount:1500,currency:'USD',application_url:'https://example.com/apply',eligibility:['First rule','Second rule']}]);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'sideways scroll');
+  if(size==='phone'){
+   // the delete question names what goes, and Cancel keeps it
+   await page.getByRole('button',{name:'Delete opportunity'}).click();
+   await page.locator('.modal.show').getByText('cannot be undone').waitFor();
+   await page.locator('.modal.show').getByRole('button',{name:'Cancel'}).click();
+   await page.locator('.modal').waitFor({state:'detached'});
+   assert.strictEqual((await sql('SELECT 1 FROM opportunities WHERE id=$1',[made])).length,1);
+   await page.getByRole('button',{name:'Delete opportunity'}).click();
+   await page.locator('.modal.show').getByRole('button',{name:'Delete'}).click();
+   await page.waitForURL(/pipeline\.html/);
+   assert.strictEqual((await sql('SELECT 1 FROM opportunities WHERE id=$1',[made])).length,0);
+  }
+  // the one expected message: the browser logs the server's 400 for the bad link
+  assert.deepStrictEqual(errors.filter(e=>!/status of 400|opportunities\/\d+$/.test(e)),[]);
+  await ctx.close();
+ }
+ // a member can edit but is not offered Delete
+ const password='Temporary-7781!';
+ await api.post('api/users',{name:'Mem',email:'mem@example.com',role:'member',password});
+ await sql("UPDATE users SET must_change_password=FALSE WHERE email='mem@example.com'");
+ const ctx0=await browser.newContext();
+ await ctx0.request.post(base+'api/login',{data:{email:'mem@example.com',password}});
+ const cookies=await ctx0.storageState();await ctx0.close();
+ const {page,errors,ctx}=await open('opportunity.html?id=2','desktop',{cookies});
+ await page.getByRole('button',{name:'Edit details'}).waitFor();
+ assert.strictEqual(await page.getByRole('button',{name:'Delete opportunity'}).count(),0);
+ await page.getByText('Only an owner can delete').waitFor();
+ assert.deepStrictEqual(errors,[]);
+ await ctx.close();
+});
+
 test('a viewer can read but sees no way to change anything',async()=>{
  const password='Temporary-7781!';
  await api.post('api/users',{name:'Vee',email:'vee@example.com',role:'viewer',password});
@@ -262,7 +318,7 @@ test('a viewer can read but sees no way to change anything',async()=>{
  const cookies=await ctx0.storageState();await ctx0.close();
  for(const url of ['pipeline.html','inbox.html','opportunity.html?id=2','docs.html']){
   const {page,errors,ctx}=await open(url,'desktop',{cookies});
-  assert.strictEqual(await page.locator('[data-new],[data-add],[data-dismiss],[data-move],.dropzone,#note-form,#check-form').count(),0,url);
+  assert.strictEqual(await page.locator('[data-new],[data-add],[data-dismiss],[data-move],.dropzone,#note-form,#check-form,#edit-opp,#delete-opp').count(),0,url);
   assert.deepStrictEqual(errors,[],url);
   await ctx.close();
  }

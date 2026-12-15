@@ -148,7 +148,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Dashboard | Stat cards, pipeline bar, Needs attention, Inbox preview, New opportunity | BRELA Desk dashboard |
 | Inbox | Add to pipeline (eligibility points become the checklist), dismiss, restore | |
 | Pipeline | Drag a card, or use its menu, to change stage; filter by text and deadline | BRELA Desk case board |
-| Opportunity | Checklist, stage, deadline, notes, document upload, application draft | flatpickr, Dropzone |
+| Opportunity | Edit details, delete (owner), checklist, stage, deadline, notes, document upload, application draft | flatpickr, Dropzone |
 | Calendar | Month and list views of deadlines | apps-calendar, FullCalendar |
 | Documents | Reusable files: upload, download, delete | Dropzone |
 | Search | Large centred top bar with suggestions (arrows, Enter), and a results page | BRELA Desk universal search |

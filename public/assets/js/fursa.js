@@ -191,6 +191,7 @@ function detail(){
  ${card('Notes',notes+addNote)}
  </div><div class="col-xl-4">
  ${card('',`<label class="form-label" for="stage">Stage</label><select class="form-select mb-3" id="stage" ${off}>${stages.map(s=>`<option ${s===i.stage?'selected':''}>${s}</option>`).join('')}</select><label class="form-label" for="due">Deadline</label><input type="text" class="form-control" id="due" value="${esc(i.deadline)}" placeholder="No deadline" ${off}>${i.deadline&&left(i.deadline)>=0?'<button type="button" class="btn btn-light w-100 mt-3" id="to-calendar"><i class="bx bx-calendar-plus me-1"></i>Add to my calendar</button><p class="small text-muted mt-2 mb-0">A calendar file with reminders a week and a day before. Some calendar apps use their own reminder times.</p>':''}`)}
+ ${card('Manage',`${canWrite()?'<button type="button" class="btn btn-light w-100" id="edit-opp"><i class="bx bx-edit me-1"></i>Edit details</button>':''}${isOwner()?'<button type="button" class="btn btn-outline-danger w-100 mt-2" id="delete-opp"><i class="bx bx-trash me-1"></i>Delete opportunity</button>':canWrite()?'<p class="small text-muted mt-2 mb-0">Only an owner can delete an opportunity.</p>':'<p class="text-muted mb-0">You can read this opportunity but not change it.</p>'}`)}
  ${card('Fit score',i.fit_score==null?'<p class="text-muted mb-0">Not scored.</p>':`<h3 class="mb-0 fd-fit">${i.fit_score}%</h3>`)}
  ${card('Documents',`<div id="files-slot"></div><ul class="list-group list-group-flush" id="doc-list">${fileRows(i.documents)}</ul>`)}
  </div></div>`;
@@ -423,6 +424,35 @@ function newOpportunity(){
  });
 }
 
+// Change the details of an opportunity (name, deadline, amount, link, text, requirements).
+function editOpportunity(i){
+ const field=(name,label,type='text',extra='')=>`<div class="mb-3"><label class="form-label" for="e-${name}">${label}</label><input class="form-control" id="e-${name}" name="${name}" type="${type}" value="${esc(i[name]??'')}" ${extra}></div>`;
+ const area=(name,label,value,rows,max,hint='')=>`<div class="mb-3"><label class="form-label" for="e-${name}">${label}</label><textarea class="form-control" id="e-${name}" name="${name}" rows="${rows}" maxlength="${max}">${esc(value??'')}</textarea>${hint?`<div class="form-text">${hint}</div>`:''}</div>`;
+ dialog('Edit opportunity',
+  field('title','Name','text','maxlength="200"')+field('organisation','Organisation','text','maxlength="200"')+field('deadline','Deadline (optional)','date')
+  +`<div class="row"><div class="col-sm-4">${field('amount','Amount (optional)','number','min="0" step="any"')}</div><div class="col-sm-3">${field('currency','Currency','text','maxlength="3" placeholder="USD"')}</div><div class="col-sm-5">${field('amount_note','Note (optional)','text','maxlength="200"')}</div></div>`
+  +field('application_url','Application link (optional)','url')
+  +area('summary','Summary',i.summary,3,5000)+area('description','Description',i.description,5,20000)
+  +area('eligibility','Eligibility',(i.eligibility||[]).join('\n'),4,15000,'One requirement per line. The checklist is not changed.'),
+  'Save changes',async data=>{
+   const v=k=>String(data.get(k)||'').trim();
+   if(!v('title'))return 'Enter the name.';
+   if(!v('organisation'))return 'Enter the organisation.';
+   const body=Object.fromEntries(data);
+   body.amount=v('amount')===''?null:Number(v('amount'));
+   body.eligibility=String(data.get('eligibility')||'').split('\n').map(x=>x.trim()).filter(Boolean);
+   await api('PATCH','api/opportunities/'+i.id,body);
+   await refresh();toast('Details saved');
+  });
+}
+function deleteOpportunity(i){
+ dialog('Delete this opportunity?',`<p class="mb-0">${esc(i.title)} will be deleted for good, with its checklist, notes, drafts and files. This cannot be undone.${i.stage==='Inbox'||i.stage==='Dismissed'?'':' To keep it but stop working on it, move it to Rejected or Dismissed instead.'}</p>`,'Delete',async()=>{
+  await api('DELETE','api/opportunities/'+i.id);
+  unsaved.clear(); // nothing is left to save, so leaving is not held back
+  location.href=(i.stage==='Inbox'||i.stage==='Dismissed'?'inbox.html':'pipeline.html');
+ },true);
+}
+
 // Widgets that need the page's HTML to exist first.
 function bigCalendar(){
  const el=$('#calendar');if(!el||!window.FullCalendar)return;
@@ -501,6 +531,8 @@ function opportunityWidgets(){
  document.querySelectorAll('[data-edit-note]').forEach(x=>x.onclick=()=>{const n=i.notes.find(v=>v.id===+x.dataset.editNote);
   dialog('Edit note',`<textarea class="form-control" name="body" rows="5" maxlength="10000" aria-label="Note">${esc(n.body)}</textarea>`,'Save',async data=>{await api('PATCH','api/notes/'+n.id,{body:data.get('body')});await refresh();toast('Note saved')})});
  draftWidgets();
+ if($('#edit-opp'))$('#edit-opp').onclick=()=>editOpportunity(i);
+ if($('#delete-opp'))$('#delete-opp').onclick=()=>deleteOpportunity(i);
  if($('#to-calendar'))$('#to-calendar').onclick=()=>save((fileName(i.title)||'deadline')+'.ics',calendarFile(i),'text/calendar;charset=utf-8');
  if(window.flatpickr&&canWrite()){
   picker=flatpickr('#due',{altInput:true,altFormat:'j M Y',dateFormat:'Y-m-d',allowInput:true,disableMobile:true,
