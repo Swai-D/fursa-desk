@@ -78,6 +78,8 @@ test('settings, limits and sources are separate; the same Instagram account work
  const profileB='Workspace B profile.';
  assert.strictEqual((await b.call('PUT','api/settings',{profile:profileB,dailyCapUsd:7})).status,200);
  assert.strictEqual((await b.get('api/settings')).data.profile,profileB);
+ const saved=await b.call('PUT','api/settings',{profile:profileB,dailyCapUsd:7});
+ assert.deepStrictEqual([saved.data.profile,saved.data.dailyCapUsd],[profileB,7],'saving returns what was saved');
  const A=(await a.get('api/settings')).data;
  assert.strictEqual(A.profile,'Workspace A profile, which only A may see.');
  assert.strictEqual(A.dailyCapUsd,1);

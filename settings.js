@@ -27,6 +27,7 @@ const RULES={
  postsPerSource:number('Posts per source',1,50),
  maxAgeDays:number('Days to look back',1,90)};
 async function read(org){
+ if(!Number.isInteger(org))throw new Error('Settings are read for one workspace.'); // a missing workspace must fail, not return defaults
  const row=await one("SELECT value FROM settings WHERE organization_id=$1 AND key='ingest'",[org]);
  return {...DEFAULTS,...row?.value};
 }

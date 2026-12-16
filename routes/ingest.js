@@ -8,7 +8,7 @@ module.exports=app=>{
   models:Object.entries(llm.MODELS).map(([id,m])=>({id,label:m.label,provider:llm.PROVIDERS[m.provider].name}))})));
  app.put('/api/settings',allow('sources.manage'),wrap(async(req,res)=>{
   await tx(async run=>{const fields=await settings.write(req.org,req.body,run);await audit(req.user,'update','settings',null,{fields},run)});
-  res.json(await settings.read());
+  res.json(await settings.read(req.org));
  }));
 
  app.get('/api/ingest',allow('data.read'),wrap(async(req,res)=>{
