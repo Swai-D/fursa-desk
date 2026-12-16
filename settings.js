@@ -26,14 +26,15 @@ const RULES={
  runsPerDay:number('Runs per day',1,24),
  postsPerSource:number('Posts per source',1,50),
  maxAgeDays:number('Days to look back',1,90)};
-async function read(){
- const row=await one("SELECT value FROM settings WHERE key='ingest'");
+async function read(org){
+ if(!Number.isInteger(org))throw new Error('Settings are read for one workspace.'); // a missing workspace must fail, not return defaults
+ const row=await one("SELECT value FROM settings WHERE organization_id=$1 AND key='ingest'",[org]);
  return {...DEFAULTS,...row?.value};
 }
-async function write(body,run=q){
+async function write(org,body,run=q){
  const changes=Object.fromEntries(Object.keys(RULES).filter(k=>body[k]!==undefined).map(k=>[k,RULES[k](body[k])]));
  if(!Object.keys(changes).length)fail(400,'Nothing to change');
- await run("INSERT INTO settings(key,value) VALUES('ingest',$1) ON CONFLICT(key) DO UPDATE SET value=settings.value||excluded.value",[JSON.stringify(changes)]);
+ await run("INSERT INTO settings(organization_id,key,value) VALUES($1,'ingest',$2) ON CONFLICT(organization_id,key) DO UPDATE SET value=settings.value||excluded.value",[org,JSON.stringify(changes)]);
  return Object.keys(changes);
 }
 module.exports={read,write,DEFAULTS};

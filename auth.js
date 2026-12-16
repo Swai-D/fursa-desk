@@ -24,7 +24,8 @@ setInterval(()=>{for(const [k,t] of tries)if(Date.now()-t.at>WINDOW)tries.delete
 // so deactivating someone or changing a role works at once.
 async function currentUser(req){
  let token;try{token=jwt.verify(req.cookies[COOKIE],SECRET,{algorithms:['HS256']})}catch{return null}
- const u=await one('SELECT u.id,u.name,u.email,u.role,u.must_change_password,u.seen_welcome,s.id AS session_id,s.last_activity FROM users u JOIN auth_sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.id=$2 AND u.active',[token.id,token.jti]);
+ // the workspace is checked every time too: a switched-off workspace ends every session in it at once
+ const u=await one('/* global: the session names the person; their workspace is read here, once, for the whole request */ SELECT u.id,u.organization_id,u.name,u.email,u.role,u.must_change_password,u.seen_welcome,s.id AS session_id,s.last_activity FROM users u JOIN auth_sessions s ON s.user_id=u.id JOIN organizations g ON g.id=u.organization_id AND g.status=\'active\' WHERE u.id=$1 AND s.id=$2 AND u.active',[token.id,token.jti]);
  if(!u)return null;
  if(Date.now()-new Date(u.last_activity).getTime()>=IDLE_MS){await q('DELETE FROM auth_sessions WHERE id=$1',[u.session_id]);return null}
  return u;
@@ -34,7 +35,7 @@ const publicUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role,mustChangePa
 const signedIn=wrap(async(req,res,next)=>{
  const u=await currentUser(req);
  if(!u)return res.status(401).json({error:'Please sign in',code:'SESSION_EXPIRED'});
- req.user=u;next();
+ req.user=u;req.org=u.organization_id;next(); // the workspace comes from the session, never from the request
 });
 const allow=perm=>(req,res,next)=>can(req.user,perm)?next():res.status(403).json({error:'Your role does not allow this'});
 
@@ -49,7 +50,7 @@ function routes(app){
   // counted before any waiting, so parallel requests cannot slip past the limit
   byIp.n++;byAccount.n++;
   const [u,good]=await inTurn(async()=>{
-   const found=await one('SELECT * FROM users WHERE lower(email)=$1 AND active',[email]);
+   const found=await one('/* global: sign-in finds the person by email, which is unique in the whole system */ SELECT u.* FROM users u JOIN organizations g ON g.id=u.organization_id AND g.status=\'active\' WHERE lower(u.email)=$1 AND u.active',[email]);
    // same work whether or not the account exists, so timing does not reveal which emails are registered
    return [found,await bcrypt.compare(String(req.body.password||''),found?found.password_hash:DUMMY)];
   });
@@ -76,14 +77,14 @@ function sessionRoutes(app){
   const wrong=counter('password:'+req.user.id);
   if(wrong.n>=5)fail(429,'Too many attempts. Try again in 10 minutes.');
   wrong.n++;
-  const next=String(req.body.password||''),row=await one('SELECT password_hash FROM users WHERE id=$1',[req.user.id]);
+  const next=String(req.body.password||''),row=await one('SELECT password_hash FROM users WHERE id=$1 AND organization_id=$2',[req.user.id,req.user.organization_id]);
   if(!await bcrypt.compare(String(req.body.currentPassword||''),row.password_hash))fail(400,'Current password is incorrect');
   tries.delete('password:'+req.user.id);
   const problem=SEC.passwordProblem(next,req.user.email);if(problem)fail(400,problem);
   if(await bcrypt.compare(next,row.password_hash))fail(400,'Choose a password different from the current one');
   const hash=await bcrypt.hash(next,12);
   await tx(async run=>{
-   await run('UPDATE users SET password_hash=$1,must_change_password=FALSE WHERE id=$2',[hash,req.user.id]);
+   await run('UPDATE users SET password_hash=$1,must_change_password=FALSE WHERE id=$2 AND organization_id=$3',[hash,req.user.id,req.user.organization_id]);
    await run('DELETE FROM auth_sessions WHERE user_id=$1 AND id<>$2',[req.user.id,req.user.session_id]); // signs out other devices
    await audit(req.user,'password_change','user',req.user.id,{},run);
   });

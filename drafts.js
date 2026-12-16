@@ -47,7 +47,7 @@ const problem=(e,name)=>{
 const stop=(status,message,fallback=false)=>Object.assign(new Error(message),{status,fallback});
 
 // One try with one model. Throws an error with .fallback when another model may do better.
-async function attempt(model,{cap,files,material}){
+async function attempt(model,{org,cap,files,material}){
  const {name,company}=llm.provider(model),tries=budget.watch();
  const bytes=files.reduce((n,f)=>n+f.data.length,0),max=MAX_BYTES[llm.MODELS[model].provider];
  if(bytes>max)throw stop(400,`${name} takes up to ${Math.round(max/1048576)} MB of files at once. Tick fewer.`,true);
@@ -56,7 +56,7 @@ async function attempt(model,{cap,files,material}){
  try{tokens=await llm.count(model,request,{fetch:tries.fetch})}catch(e){console.error(`${name} API:`,e.message);throw problem(e,name)}
  if(tokens>MAX_INPUT)throw stop(400,'The ticked files are too long together. Tick fewer.',true);
  const estimate=llm.cost(model,Math.ceil(tokens*1.05),llm.MODELS[model].drafts);
- const money=await budget.reserve({model,estimate,cap});
+ const money=await budget.reserve({org,model,estimate,cap});
  if(!money)throw stop(400,`This draft could cost up to US$ ${estimate.toFixed(2)} with ${name}, more than is left of today's limit. Raise the limit in Settings, tick fewer files or choose a cheaper model.`,true);
  let reply;
  try{reply=await llm.write(model,request,{fetch:tries.fetch,retries:RETRIES})}
@@ -72,10 +72,10 @@ async function attempt(model,{cap,files,material}){
 }
 
 // Tries the models in order. The next one is tried only when the problem is the provider's or the price, not the person's request.
-async function write({models,cap,files,...material}){
+async function write({org,models,cap,files,...material}){
  const readable=files.map(toFile),failed=[];
  for(const model of models){
-  try{return {body:await attempt(model,{cap,files:readable,material}),model,failed}}
+  try{return {body:await attempt(model,{org,cap,files:readable,material}),model,failed}}
   catch(e){failed.push({model,error:e});if(!e.fallback)break}
  }
  const [first,second]=failed;

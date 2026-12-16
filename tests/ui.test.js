@@ -440,7 +440,7 @@ test('the bell lists what is closing, and a calendar file can be downloaded',asy
 const stepsOf=async()=>Object.fromEntries((await api.get('api/onboarding')).data.steps.map(x=>[x.key,x.done]));
 
 test('the checklist reads real data, and each step turns done when its work is done',async()=>{
- await sql("DELETE FROM settings WHERE key='ingest'");await sql('TRUNCATE sources,ingest_runs RESTART IDENTITY CASCADE');
+ await sql("DELETE FROM settings WHERE key='ingest' AND organization_id=1");await sql('TRUNCATE sources,ingest_runs RESTART IDENTITY CASCADE');
  await sql('TRUNCATE opportunities,documents RESTART IDENTITY CASCADE');
  let s=await stepsOf();
  assert.deepStrictEqual([s.profile,s.source,s.documents,s.run,s.approve],[false,false,false,false,false]);
@@ -453,11 +453,8 @@ test('the checklist reads real data, and each step turns done when its work is d
  await api.call('PUT','api/settings',{profile:long});
  assert.strictEqual((await stepsOf()).profile,true);
  assert.strictEqual((await api.post('api/sources',{kind:'account',value:'sample_grants'})).status,201);
- await sql("INSERT INTO ingest_runs(finished_at,status) VALUES(now(),'done')");
- await sql("INSERT INTO documents(name,mime,size,data) VALUES('Sample: profile.txt','text/plain',1,'x')").catch(async()=>{
-  // the table may have more columns: use the real upload instead
-  const f=new FormData();f.append('file',new Blob(['x'],{type:'text/plain'}),'Sample-profile.txt');assert.strictEqual((await api.post('api/documents',f)).status,201);
- });
+ await sql("INSERT INTO ingest_runs(organization_id,finished_at,status) VALUES(1,now(),'done')");
+ await sql("INSERT INTO documents(organization_id,name,mime,size,data) VALUES(1,'Sample: profile.txt','text/plain',1,'x')");
  await api.post('api/opportunities',SEED[1]);
  s=await stepsOf();
  assert.ok(s.profile&&s.source&&s.documents&&s.run&&s.approve);

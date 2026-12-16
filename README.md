@@ -69,7 +69,7 @@ Settings has four model choices: which model **reads posts**, which **writes dra
 - Gemini models marked *preview* can be changed or withdrawn by Google. If one stops working, pick another in Settings, or edit the list in `ingest/llm.js`.
 
 ## Let Claude add opportunities
-Set `INGEST_API_TOKEN` (32 characters or more). With that key, and only to add to the Inbox:
+Set `INGEST_API_TOKEN` (32 characters or more). With that key, and only to add to the Inbox of **one workspace** (`INGEST_API_ORG_ID`, 1 if not set):
 
 - MCP server: `https://<your-app>/mcp`, one tool, `add_opportunity`. In Claude Code:
   `claude mcp add --transport http fursa-desk https://<your-app>/mcp --header "Authorization: Bearer <token>"`
@@ -105,6 +105,8 @@ npm install
 npx playwright install chromium   # first time only
 TEST_DATABASE_URL=postgres://postgres:fursa@localhost:5432/fursa_test npm test
 ```
+`tests/isolation.test.js` reads the source and fails when a query on workspace data does not name the workspace. `tests/workspaces.test.js` signs in to two workspaces and checks that one cannot see or change the other.
+
 **The tests erase everything in `TEST_DATABASE_URL`.** Create a separate database for them first (`docker exec fursa-db createdb -U postgres fursa_test`).
 
 ## Security
@@ -127,6 +129,19 @@ The first time a person opens the dashboard, a short welcome says what their rol
 Owners also see a **Getting started** checklist: write your profile, add the server keys, add a source, upload documents, collect once, move one opportunity into the pipeline. Nothing is ticked by hand. Each step turns done when the data exists. A profile counts only when it is at least 150 characters, is not the default text and has no `[brackets]` left. Press **Hide** to close it. A link to bring it back stays on the dashboard until every step is done.
 
 The profile matters most: a short profile gives vague fit scores. Settings has a **Use a template** button that adds the lines to fill in below what you already wrote.
+
+## Workspaces
+Each customer is a **workspace**. Everything (people, sources, posts, opportunities, files, drafts, settings, limits, spending, audit log) belongs to one workspace, and nobody can see or change another one.
+
+- The workspace comes from your sign-in. It is never read from the address or the request.
+- The first workspace, "Odessa Lab Technologies", holds all data from before workspaces existed. The move is `migrations/001_workspaces.sql`. It runs once at the next start.
+- The database refuses rows that point into another workspace.
+- A workspace that is switched off ends its sessions and cannot sign in. Nothing is deleted.
+- An email address belongs to one person in one workspace.
+- Daily AI limit, runs per day and spending are counted per workspace. Collection runs go through the workspaces one after another.
+- There is no page yet to create a workspace. That is the next phase (see `docs/multi-tenant-design.md`).
+
+**Before you deploy:** the database must be PostgreSQL 15 or newer. Make a backup first (Railway, Postgres, Backups) and keep a copy. If you roll back the app after the migration, the old version will not work, so restore the backup too.
 
 ## Roles
 | Role | Can do |

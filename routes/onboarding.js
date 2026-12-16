@@ -4,14 +4,14 @@ const {q,one}=require('../db'),{wrap}=require('../http'),{allow}=require('../aut
 const settings=require('../settings'),runner=require('../ingest/run');
 
 const PLACEHOLDER=/\[[^\]\n]{1,80}\]/; // "[fill in]" left over from the template
-const count=async sql=>(await one(sql)).n;
+const count=async(sql,org)=>(await one(sql,[org])).n;
 
-async function steps(){
- const s=await settings.read();
+async function steps(org){
+ const s=await settings.read(org);
  const [sources,docs,runs,pipeline]=await Promise.all([
-  count("SELECT count(*)::int AS n FROM sources"),count("SELECT count(*)::int AS n FROM documents"),
-  count("SELECT count(*)::int AS n FROM ingest_runs WHERE finished_at IS NOT NULL"),
-  count("SELECT count(*)::int AS n FROM opportunities WHERE stage NOT IN ('Inbox','Dismissed')")]);
+  count("SELECT count(*)::int AS n FROM sources WHERE organization_id=$1",org),count("SELECT count(*)::int AS n FROM documents WHERE organization_id=$1",org),
+  count("SELECT count(*)::int AS n FROM ingest_runs WHERE organization_id=$1 AND finished_at IS NOT NULL",org),
+  count("SELECT count(*)::int AS n FROM opportunities WHERE organization_id=$1 AND stage NOT IN ('Inbox','Dismissed')",org)]);
  const profile=s.profile.trim();
  return [
   {key:'profile',title:'Write your profile',hint:'The AI judges fit from it. A short or vague profile gives vague scores.',href:'settings.html#profile',
@@ -26,15 +26,15 @@ async function steps(){
 
 module.exports=app=>{
  app.get('/api/onboarding',allow('data.read'),wrap(async(req,res)=>{
-  const list=await steps();
-  res.json({steps:list,hidden:(await one('SELECT onboarding_hidden AS h FROM users WHERE id=$1',[req.user.id])).h});
+  const list=await steps(req.org);
+  res.json({steps:list,hidden:(await one('SELECT onboarding_hidden AS h FROM users WHERE id=$1 AND organization_id=$2',[req.user.id,req.org])).h});
  }));
  // personal: what this person has seen, and whether they hid the checklist
  app.post('/api/me/guide',wrap(async(req,res)=>{
   const {welcomeSeen,hidden}=req.body||{};
   if(welcomeSeen===undefined&&hidden===undefined)return res.status(400).json({error:'Send welcomeSeen or hidden'});
   if(welcomeSeen!==undefined&&welcomeSeen!==true||hidden!==undefined&&typeof hidden!=='boolean')return res.status(400).json({error:'welcomeSeen must be true and hidden must be true or false'});
-  await q('UPDATE users SET seen_welcome=seen_welcome OR $2,onboarding_hidden=COALESCE($3,onboarding_hidden) WHERE id=$1',[req.user.id,welcomeSeen===true,hidden??null]);
+  await q('UPDATE users SET seen_welcome=seen_welcome OR $2,onboarding_hidden=COALESCE($3,onboarding_hidden) WHERE id=$1 AND organization_id=$4',[req.user.id,welcomeSeen===true,hidden??null,req.org]);
   res.json({ok:true});
  }));
 };

@@ -67,12 +67,13 @@ app.use((err,req,res,next)=>{
 
 // The first owner is created from the environment, only while there are no users.
 async function firstOwner(){
- if(await one('SELECT 1 FROM users LIMIT 1'))return;
+ if(await one('/* global: first start only, before any workspace has people */ SELECT 1 FROM users LIMIT 1'))return;
  const email=String(env.ADMIN_EMAIL||'').trim().toLowerCase(),password=env.ADMIN_PASSWORD;
  if(!email||!password)throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD for the first sign-in.');
  const problem=SEC.passwordProblem(password,email);
  if(problem)throw new Error('ADMIN_PASSWORD: '+problem);
- await q("INSERT INTO users(name,email,role,password_hash) VALUES($1,$2,'owner',$3)",[env.ADMIN_NAME||'Owner',email,await bcrypt.hash(password,12)]);
+ const {id:org}=await one('SELECT id FROM organizations ORDER BY id LIMIT 1'); // the first workspace, made by the migration
+ await q("INSERT INTO users(organization_id,name,email,role,password_hash) VALUES($1,$2,$3,'owner',$4)",[org,env.ADMIN_NAME||'Owner',email,await bcrypt.hash(password,12)]);
 }
 async function start(){
  await migrate();

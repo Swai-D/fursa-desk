@@ -4,23 +4,27 @@ const crypto=require('crypto');
 const express=require('express'),rateLimit=require('express-rate-limit'),{z}=require('zod');
 const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
 const {StreamableHTTPServerTransport}=require('@modelcontextprotocol/sdk/server/streamableHttp.js');
-const {fail,wrap,text,date,webUrl}=require('../http'),{addToInbox}=require('../inbox'),{checked}=require('../ingest/analyse');
+const {one}=require('../db'),{fail,wrap,text,date,webUrl}=require('../http'),{addToInbox}=require('../inbox'),{checked}=require('../ingest/analyse');
 
 const enabled=()=>String(process.env.INGEST_API_TOKEN||'').length>=32;
 const digest=s=>crypto.createHash('sha256').update(s).digest();
-function withKey(req,res,next){
+// One key for the whole system, so it writes into one named workspace (INGEST_API_ORG_ID, default 1).
+// Per-workspace keys replace this later.
+const withKey=wrap(async(req,res,next)=>{
  if(!enabled())return res.status(404).json({error:'This address is switched off. Set INGEST_API_TOKEN to use it.'});
  const given=String(req.get('authorization')||'').replace(/^Bearer /i,'');
  if(!crypto.timingSafeEqual(digest(given),digest(process.env.INGEST_API_TOKEN)))return res.status(401).json({error:'Wrong or missing key'});
- next();
-}
+ const org=await one("SELECT id FROM organizations WHERE id=$1 AND status='active'",[Number(process.env.INGEST_API_ORG_ID||1)]);
+ if(!org)return res.status(404).json({error:'The workspace named by INGEST_API_ORG_ID does not exist or is switched off.'});
+ req.org=org.id;next();
+});
 
-async function add(body,via){
+async function add(org,body,via){
  // strict where a silent fix would hide a mistake, then cleaned like Claude's answers
  text(body.title,'Title',{required:true});text(body.organisation,'Organisation',{required:true});
  date(body.deadline,'Deadline');webUrl(body.application_url,'Application link');
  const clean=checked({...body,is_opportunity:true,application_link:body.application_url});
- const row=await addToInbox({...clean,description:text(body.description,'Description',{max:20000})},via);
+ const row=await addToInbox(org,{...clean,description:text(body.description,'Description',{max:20000})},via);
  return row||fail(409,'This opportunity is already in Fursa Desk');
 }
 
@@ -31,11 +35,11 @@ const FIELDS={
  amount:z.number().optional(),currency:z.string().max(3).optional(),amount_note:z.string().max(200).optional(),
  application_url:z.string().optional(),eligibility:z.array(z.string()).max(50).optional(),
  fit_score:z.number().min(0).max(100).optional(),fit_reason:z.string().max(2000).optional()};
-function mcpServer(){
+function mcpServer(org){
  const server=new McpServer({name:'fursa-desk',version:'1.0.0'});
  server.registerTool('add_opportunity',{description:'Add a funding, grant or competition opportunity to the Fursa Desk Inbox. The founder reviews it there. Use only facts you have seen; never invent any.',inputSchema:FIELDS},
   async args=>{
-   try{const row=await add(args,'mcp');return {content:[{type:'text',text:`Added to the Inbox (id ${row.id}): ${row.title}`}]}}
+   try{const row=await add(org,args,'mcp');return {content:[{type:'text',text:`Added to the Inbox (id ${row.id}): ${row.title}`}]}}
    catch(e){if(!e.status)console.error('MCP:',e);return {isError:true,content:[{type:'text',text:e.status?e.message:'The server could not add it'}]}}
   });
  return server;
@@ -43,10 +47,10 @@ function mcpServer(){
 
 // Must be registered before the session check.
 module.exports=app=>{
- app.post('/api/external/opportunities',withKey,express.json({limit:'100kb'}),wrap(async(req,res)=>res.status(201).json(await add(req.body||{},'api'))));
+ app.post('/api/external/opportunities',withKey,express.json({limit:'100kb'}),wrap(async(req,res)=>res.status(201).json(await add(req.org,req.body||{},'api'))));
  app.use('/mcp',rateLimit({windowMs:60000,max:60,standardHeaders:true,legacyHeaders:false}));
  app.post('/mcp',withKey,express.json({limit:'100kb'}),wrap(async(req,res)=>{
-  const server=mcpServer(),transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
+  const server=mcpServer(req.org),transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
   res.on('close',()=>{transport.close();server.close()});
   await server.connect(transport);
   await transport.handleRequest(req,res,req.body);
