@@ -28,23 +28,23 @@ const FIELDS={
  summary:v=>text(v,'Summary',{max:5000})};
 const read=body=>Object.fromEntries(Object.keys(FIELDS).filter(k=>body[k]!==undefined).map(k=>[k,FIELDS[k](body[k])]));
 // where an opportunity came from, when it came from Instagram
-const SOURCE='(SELECT url FROM raw_posts p WHERE p.id=o.source_post_id) AS source_url,(SELECT author FROM raw_posts p WHERE p.id=o.source_post_id) AS source_author';
-const get=async oid=>(await one(`SELECT o.*,${SOURCE} FROM opportunities o WHERE o.id=$1`,[oid]))||fail(404,'Opportunity not found');
+const SOURCE='(SELECT url FROM raw_posts p WHERE p.id=o.source_post_id AND p.organization_id=o.organization_id) AS source_url,(SELECT author FROM raw_posts p WHERE p.id=o.source_post_id AND p.organization_id=o.organization_id) AS source_author';
+const get=async(org,oid)=>(await one(`SELECT o.*,${SOURCE} FROM opportunities o WHERE o.id=$1 AND o.organization_id=$2`,[oid,org]))||fail(404,'Opportunity not found');
 const LIKE=s=>'%'+s.replace(/[\\%_]/g,'\\$&')+'%';
 
 module.exports=app=>{
  app.get('/api/opportunities',allow('data.read'),wrap(async(req,res)=>{
-  const where=[],params=[];
-  if(req.query.stage){const wanted=String(req.query.stage).split(',').map(stage);params.push(wanted);where.push(`stage=ANY($${params.length})`)}
+  const where=[],params=[req.org];
+  if(req.query.stage){const wanted=String(req.query.stage).split(',').map(stage);params.push(wanted);where.push(`o.stage=ANY($${params.length})`)}
   const search=text(req.query.q,'Search',{max:100});
-  if(search){params.push(LIKE(search));where.push(`(title ILIKE $${params.length} OR organisation ILIKE $${params.length})`)}
+  if(search){params.push(LIKE(search));where.push(`(o.title ILIKE $${params.length} OR o.organisation ILIKE $${params.length})`)}
   const limit=Math.min(Math.max(parseInt(req.query.limit,10)||100,1),200),offset=Math.min(Math.max(parseInt(req.query.offset,10)||0,0),1e6);
-  const clause=where.length?'WHERE '+where.join(' AND '):'';
-  const {total}=await one(`SELECT count(*)::int AS total FROM opportunities ${clause}`,params);
+  const extra=where.map(w=>' AND '+w).join('');
+  const {total}=await one(`SELECT count(*)::int AS total FROM opportunities o WHERE o.organization_id=$1${extra}`,params);
   const items=await q(`SELECT o.*,${SOURCE},
-    (SELECT count(*)::int FROM checklist_items c WHERE c.opportunity_id=o.id) AS checklist_total,
-    (SELECT count(*)::int FROM checklist_items c WHERE c.opportunity_id=o.id AND c.done) AS checklist_done
-    FROM opportunities o ${clause} ORDER BY deadline NULLS LAST,id LIMIT ${limit} OFFSET ${offset}`,params);
+    (SELECT count(*)::int FROM checklist_items c WHERE c.opportunity_id=o.id AND c.organization_id=o.organization_id) AS checklist_total,
+    (SELECT count(*)::int FROM checklist_items c WHERE c.opportunity_id=o.id AND c.organization_id=o.organization_id AND c.done) AS checklist_done
+    FROM opportunities o WHERE o.organization_id=$1${extra} ORDER BY deadline NULLS LAST,id LIMIT ${limit} OFFSET ${offset}`,params);
   res.json({total,items});
  }));
  app.post('/api/opportunities',allow('data.write'),wrap(async(req,res)=>{
@@ -53,34 +53,35 @@ module.exports=app=>{
   data.created_by=req.user.id;
   const checklist=list(req.body.checklist,'Checklist'),cols=Object.keys(data);
   const created=await tx(async run=>{
-   const [row]=await run(`INSERT INTO opportunities(${cols.join(',')}) VALUES(${cols.map((c,i)=>'$'+(i+1))}) RETURNING *`,Object.values(data));
-   for(const [position,label] of checklist.entries())await run('INSERT INTO checklist_items(opportunity_id,label,position) VALUES($1,$2,$3)',[row.id,label,position]);
+   const [row]=await run(`INSERT INTO opportunities(organization_id,${cols.join(',')}) VALUES($${cols.length+1},${cols.map((c,i)=>'$'+(i+1))}) RETURNING *`,[...Object.values(data),req.org]);
+   for(const [position,label] of checklist.entries())await run('INSERT INTO checklist_items(organization_id,opportunity_id,label,position) VALUES($1,$2,$3,$4)',[req.org,row.id,label,position]);
    await audit(req.user,'create','opportunity',row.id,{title:row.title,stage:row.stage},run);
    return row;
   });
   res.status(201).json(created);
  }));
  app.get('/api/opportunities/:id',allow('data.read'),wrap(async(req,res)=>{
-  const o=await get(id(req.params.id));
+  const o=await get(req.org,id(req.params.id));
   res.json({...o,
-   checklist:await q('SELECT id,label,done,position FROM checklist_items WHERE opportunity_id=$1 ORDER BY position,id',[o.id]),
-   notes:await q('SELECT n.id,n.body,n.user_id,u.name AS author,n.created_at,n.updated_at FROM notes n LEFT JOIN users u ON u.id=n.user_id WHERE n.opportunity_id=$1 ORDER BY n.id',[o.id]),
-   documents:await q('SELECT id,name,mime,size,uploaded_by,created_at FROM documents WHERE opportunity_id=$1 ORDER BY id',[o.id])});
+   checklist:await q('SELECT id,label,done,position FROM checklist_items WHERE opportunity_id=$1 AND organization_id=$2 ORDER BY position,id',[o.id,req.org]),
+   notes:await q('SELECT n.id,n.body,n.user_id,u.name AS author,n.created_at,n.updated_at FROM notes n LEFT JOIN users u ON u.id=n.user_id AND u.organization_id=n.organization_id WHERE n.opportunity_id=$1 AND n.organization_id=$2 ORDER BY n.id',[o.id,req.org]),
+   documents:await q('SELECT id,name,mime,size,uploaded_by,created_at FROM documents WHERE opportunity_id=$1 AND organization_id=$2 ORDER BY id',[o.id,req.org])});
  }));
  // Changes fields and/or the stage. Only the columns named in FIELDS can be written.
  app.patch('/api/opportunities/:id',allow('data.write'),wrap(async(req,res)=>{
-  const before=await get(id(req.params.id)),data=read(req.body);
+  const before=await get(req.org,id(req.params.id)),data=read(req.body);
   if(req.body.stage!==undefined)data.stage=stage(req.body.stage);
   const cols=Object.keys(data);
   if(!cols.length)fail(400,'Nothing to change');
+  const sets=cols.map((c,i)=>c+'=$'+(i+3)).join(',');
   const row=await tx(async run=>{
-   const [updated]=await run(`UPDATE opportunities SET ${cols.map((c,i)=>`${c}=$${i+2}`)},updated_at=now() WHERE id=$1 RETURNING *`,[before.id,...Object.values(data)]);
+   const [updated]=await run(`UPDATE opportunities SET ${sets},updated_at=now() WHERE id=$1 AND organization_id=$2 RETURNING *`,[before.id,req.org,...Object.values(data)]);
    if(!updated)fail(404,'Opportunity not found');
    // leaving the Inbox: the eligibility points become the checklist, unless there already is one
    if(before.stage==='Inbox'&&data.stage&&!['Inbox','Dismissed'].includes(data.stage))
-    await run(`INSERT INTO checklist_items(opportunity_id,label,position)
-     SELECT o.id,e.label,e.n-1 FROM opportunities o, jsonb_array_elements_text(o.eligibility) WITH ORDINALITY AS e(label,n)
-     WHERE o.id=$1 AND NOT EXISTS(SELECT 1 FROM checklist_items c WHERE c.opportunity_id=o.id)`,[before.id]);
+    await run(`INSERT INTO checklist_items(organization_id,opportunity_id,label,position)
+     SELECT o.organization_id,o.id,e.label,e.n-1 FROM opportunities o, jsonb_array_elements_text(o.eligibility) WITH ORDINALITY AS e(label,n)
+     WHERE o.id=$1 AND o.organization_id=$2 AND NOT EXISTS(SELECT 1 FROM checklist_items c WHERE c.opportunity_id=o.id AND c.organization_id=o.organization_id)`,[before.id,req.org]);
    const moved=data.stage&&data.stage!==before.stage;
    await audit(req.user,moved?'stage_change':'update','opportunity',before.id,moved?{from:before.stage,to:data.stage,fields:cols}:{fields:cols},run);
    return updated;
@@ -88,14 +89,14 @@ module.exports=app=>{
   res.json(row);
  }));
  app.delete('/api/opportunities/:id',allow('data.delete'),wrap(async(req,res)=>{
-  const o=await get(id(req.params.id));
-  await logged('DELETE FROM opportunities WHERE id=$1 RETURNING id',[o.id],(r,run)=>audit(req.user,'delete','opportunity',o.id,{title:o.title},run));
+  const o=await get(req.org,id(req.params.id));
+  await logged('DELETE FROM opportunities WHERE id=$1 AND organization_id=$2 RETURNING id',[o.id,req.org],(r,run)=>audit(req.user,'delete','opportunity',o.id,{title:o.title},run));
   res.json({ok:true});
  }));
 
  app.post('/api/opportunities/:id/checklist',allow('data.write'),wrap(async(req,res)=>{
-  const o=await get(id(req.params.id)),label=text(req.body.label,'Label',{max:300,required:true});
-  const row=await logged('INSERT INTO checklist_items(opportunity_id,label,position) VALUES($1,$2,(SELECT coalesce(max(position)+1,0) FROM checklist_items WHERE opportunity_id=$1)) RETURNING id,label,done,position',[o.id,label],
+  const o=await get(req.org,id(req.params.id)),label=text(req.body.label,'Label',{max:300,required:true});
+  const row=await logged('INSERT INTO checklist_items(organization_id,opportunity_id,label,position) VALUES($3,$1,$2,(SELECT coalesce(max(position)+1,0) FROM checklist_items WHERE opportunity_id=$1 AND organization_id=$3)) RETURNING id,label,done,position',[o.id,label,req.org],
    (r,run)=>audit(req.user,'create','checklist_item',r.id,{opportunity:o.id},run));
   res.status(201).json(row);
  }));
@@ -103,37 +104,37 @@ module.exports=app=>{
   const label=req.body.label===undefined?null:text(req.body.label,'Label',{max:300,required:true});
   const done=req.body.done===undefined?null:flag(req.body.done,'Done');
   if(label===null&&done===null)fail(400,'Nothing to change');
-  const row=await logged('UPDATE checklist_items SET label=coalesce($2,label),done=coalesce($3,done) WHERE id=$1 RETURNING id,label,done,position,opportunity_id',[id(req.params.id),label,done],
+  const row=await logged('UPDATE checklist_items SET label=coalesce($2,label),done=coalesce($3,done) WHERE id=$1 AND organization_id=$4 RETURNING id,label,done,position,opportunity_id',[id(req.params.id),label,done,req.org],
    (r,run)=>audit(req.user,'update','checklist_item',r.id,{opportunity:r.opportunity_id,done:r.done},run))||fail(404,'Checklist item not found');
   res.json(row);
  }));
  app.delete('/api/checklist/:id',allow('data.write'),wrap(async(req,res)=>{
-  await logged('DELETE FROM checklist_items WHERE id=$1 RETURNING id,label,opportunity_id',[id(req.params.id)],
+  await logged('DELETE FROM checklist_items WHERE id=$1 AND organization_id=$2 RETURNING id,label,opportunity_id',[id(req.params.id),req.org],
    (r,run)=>audit(req.user,'delete','checklist_item',r.id,{opportunity:r.opportunity_id,label:r.label},run))||fail(404,'Checklist item not found');
   res.json({ok:true});
  }));
 
  app.post('/api/opportunities/:id/notes',allow('data.write'),wrap(async(req,res)=>{
-  const o=await get(id(req.params.id)),body=text(req.body.body,'Note',{max:10000,required:true});
-  const row=await logged('INSERT INTO notes(opportunity_id,user_id,body) VALUES($1,$2,$3) RETURNING id,body,user_id,created_at,updated_at',[o.id,req.user.id,body],
+  const o=await get(req.org,id(req.params.id)),body=text(req.body.body,'Note',{max:10000,required:true});
+  const row=await logged('INSERT INTO notes(organization_id,opportunity_id,user_id,body) VALUES($4,$1,$2,$3) RETURNING id,body,user_id,created_at,updated_at',[o.id,req.user.id,body,req.org],
    (r,run)=>audit(req.user,'create','note',r.id,{opportunity:o.id},run));
   res.status(201).json(row);
  }));
  // The author, or someone allowed to delete, may change a note.
  const ownNote=async req=>{
-  const note=await one('SELECT * FROM notes WHERE id=$1',[id(req.params.id)])||fail(404,'Note not found');
+  const note=await one('SELECT * FROM notes WHERE id=$1 AND organization_id=$2',[id(req.params.id),req.org])||fail(404,'Note not found');
   if(note.user_id!==req.user.id&&!can(req.user,'data.delete'))fail(403,'Only the author or an owner can change this note');
   return note;
  };
  app.patch('/api/notes/:id',allow('data.write'),wrap(async(req,res)=>{
   const note=await ownNote(req),body=text(req.body.body,'Note',{max:10000,required:true});
-  const row=await logged('UPDATE notes SET body=$2,updated_at=now() WHERE id=$1 RETURNING id,body,user_id,created_at,updated_at',[note.id,body],
+  const row=await logged('UPDATE notes SET body=$2,updated_at=now() WHERE id=$1 AND organization_id=$3 RETURNING id,body,user_id,created_at,updated_at',[note.id,body,req.org],
    (r,run)=>audit(req.user,'update','note',note.id,{opportunity:note.opportunity_id},run))||fail(404,'Note not found');
   res.json(row);
  }));
  app.delete('/api/notes/:id',allow('data.write'),wrap(async(req,res)=>{
   const note=await ownNote(req);
-  await logged('DELETE FROM notes WHERE id=$1 RETURNING id',[note.id],(r,run)=>audit(req.user,'delete','note',note.id,{opportunity:note.opportunity_id},run));
+  await logged('DELETE FROM notes WHERE id=$1 AND organization_id=$2 RETURNING id',[note.id,req.org],(r,run)=>audit(req.user,'delete','note',note.id,{opportunity:note.opportunity_id},run));
   res.json({ok:true});
  }));
 };

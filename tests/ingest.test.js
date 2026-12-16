@@ -184,7 +184,7 @@ test('a run whose database connection drops stops cleanly and the app stays up',
 });
 
 test('a run left running by a crash is closed, so the button works again',async()=>{
- await sql('INSERT INTO ingest_runs DEFAULT VALUES');
+ await sql('INSERT INTO ingest_runs(organization_id) VALUES(1)');
  assert.strictEqual((await owner.get('api/ingest')).data.runs[0].status,'stopped');
 });
 

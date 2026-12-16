@@ -4,28 +4,28 @@ const settings=require('../settings'),runner=require('../ingest/run'),source=req
 const external=require('./external');
 
 module.exports=app=>{
- app.get('/api/settings',allow('data.read'),wrap(async(req,res)=>res.json({...await settings.read(),
+ app.get('/api/settings',allow('data.read'),wrap(async(req,res)=>res.json({...await settings.read(req.org),
   models:Object.entries(llm.MODELS).map(([id,m])=>({id,label:m.label,provider:llm.PROVIDERS[m.provider].name}))})));
  app.put('/api/settings',allow('sources.manage'),wrap(async(req,res)=>{
-  await tx(async run=>{const fields=await settings.write(req.body,run);await audit(req.user,'update','settings',null,{fields},run)});
+  await tx(async run=>{const fields=await settings.write(req.org,req.body,run);await audit(req.user,'update','settings',null,{fields},run)});
   res.json(await settings.read());
  }));
 
  app.get('/api/ingest',allow('data.read'),wrap(async(req,res)=>{
-  await runner.tidy();
-  const counts=await one("SELECT count(*) FILTER (WHERE status='new')::int AS waiting,count(*) FILTER (WHERE status='failed')::int AS failed FROM raw_posts");
-  const s=await settings.read();
+  await runner.tidy(req.org);
+  const counts=await one("SELECT count(*) FILTER (WHERE status='new')::int AS waiting,count(*) FILTER (WHERE status='failed')::int AS failed FROM raw_posts WHERE organization_id=$1",[req.org]);
+  const s=await settings.read(req.org);
   res.json({apify:source.ready(),anthropic:llm.keySet('anthropic'),google:llm.keySet('google'),canRead:!runner.problem(s),externalApi:external.enabled(),
-   spentTodayUsd:await runner.spentToday(),...counts,
-   runs:await q('SELECT id,started_at,finished_at,status,new_posts,added,message FROM ingest_runs ORDER BY id DESC LIMIT 5')});
+   spentTodayUsd:await runner.spentToday(req.org),...counts,
+   runs:await q('SELECT id,started_at,finished_at,status,new_posts,added,message FROM ingest_runs WHERE organization_id=$1 ORDER BY id DESC LIMIT 5',[req.org])});
  }));
  app.post('/api/ingest/run',allow('sources.manage'),wrap(async(req,res)=>{
-  const missing=runner.problem(await settings.read());
+  const missing=runner.problem(await settings.read(req.org));
   if(missing)fail(400,missing);
-  if(!await one('SELECT 1 FROM sources WHERE active LIMIT 1'))fail(400,'Add an Instagram account or hashtag first');
+  if(!await one('SELECT 1 FROM sources WHERE organization_id=$1 AND active LIMIT 1',[req.org]))fail(400,'Add an Instagram account or hashtag first');
   const retryFailed=req.body.retryFailed===true;
-  const started=await runner.start(async run=>{
-   if(retryFailed)await run("UPDATE raw_posts SET status='new',attempts=0 WHERE status='failed'");
+  const started=await runner.start(req.org,async run=>{
+   if(retryFailed)await run("UPDATE raw_posts SET status='new',attempts=0 WHERE organization_id=$1 AND status='failed'",[req.org]);
    await audit(req.user,'run','ingestion',null,{retryFailed},run);
   });
   if(started.busy)fail(409,'A run is already going');
