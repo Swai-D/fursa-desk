@@ -121,6 +121,13 @@ TEST_DATABASE_URL=postgres://postgres:fursa@localhost:5432/fursa_test npm test
 - A post written to mislead the AI can affect what it says about it. Check the original post and link before you act.
 - There is no two-step sign-in.
 
+## Getting started
+The first time a person opens the dashboard, a short welcome says what their role can do. It shows once.
+
+Owners also see a **Getting started** checklist: write your profile, add the server keys, add a source, upload documents, collect once, move one opportunity into the pipeline. Nothing is ticked by hand. Each step turns done when the data exists. A profile counts only when it is at least 150 characters, is not the default text and has no `[brackets]` left. Press **Hide** to close it. A link to bring it back stays on the dashboard until every step is done.
+
+The profile matters most: a short profile gives vague fit scores. Settings has a **Use a template** button that adds the lines to fill in below what you already wrote.
+
 ## Roles
 | Role | Can do |
 |---|---|
@@ -134,6 +141,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Area | Routes |
 |---|---|
 | Sign-in | `POST /api/login`, `/api/logout`, `GET /api/me`, `POST /api/me/password`, `/api/session/lock`, `/api/session/activity` |
+| Getting started | `GET /api/onboarding` (the six steps, read from real data), `POST /api/me/guide` (`welcomeSeen`, `hidden`; each person's own) |
 | Opportunities | `GET, POST /api/opportunities`, `GET, PATCH, DELETE /api/opportunities/:id` |
 | Checklist and notes | `POST /api/opportunities/:id/checklist` or `/notes`, `PATCH, DELETE /api/checklist/:id` or `/api/notes/:id` |
 | Documents | `GET, POST /api/documents`, `GET` (download), `DELETE /api/documents/:id` |
@@ -145,7 +153,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 ## Pages
 | Page | What it does | Dason reference |
 |---|---|---|
-| Dashboard | Stat cards, pipeline bar, Needs attention, Inbox preview, New opportunity | BRELA Desk dashboard |
+| Dashboard | Welcome pop-up (once per person), Getting started checklist (owners; can be hidden), stat cards, pipeline bar, Needs attention, Inbox preview, New opportunity | BRELA Desk dashboard |
 | Inbox | Add to pipeline (eligibility points become the checklist), dismiss, restore | |
 | Pipeline | Drag a card, or use its menu, to change stage; filter by text and deadline | BRELA Desk case board |
 | Opportunity | Edit details, delete (owner), checklist, stage, deadline, notes, document upload, application draft | flatpickr, Dropzone |
@@ -153,7 +161,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Documents | Reusable files: upload, download, delete | Dropzone |
 | Search | Large centred top bar with suggestions (arrows, Enter), and a results page | BRELA Desk universal search |
 | Bell (every page) | Deadline reminders |
-| Settings | Watched accounts and hashtags, your profile, schedule, models, daily limit, run status | |
+| Settings | Watched accounts and hashtags, your profile (with a template and a list of what to include), schedule, models, daily limit, run status | |
 
 ## Roadmap
 1. UI fidelity

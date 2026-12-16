@@ -20,6 +20,8 @@ async function startServer(){
   child.on('exit',code=>reject(new Error(`Server stopped (${code}):\n${log}`)));
   setTimeout(()=>reject(new Error('Server did not start:\n'+log)),20000).unref();
  });
+ // tests that are not about the welcome pop-up should not be blocked by it
+ await sql('UPDATE users SET seen_welcome=TRUE');
  return {base:`http://127.0.0.1:${port}/`,stop:()=>child.kill(),exited:new Promise(r=>child.on('exit',r)),log:()=>log};
 }
 // A small API client that keeps its own cookie, like one browser.

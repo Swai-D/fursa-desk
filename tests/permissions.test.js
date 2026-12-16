@@ -12,9 +12,10 @@ const ROUTES={
  'GET /api/documents':'viewer','POST /api/documents':'member','GET /api/documents/:id':'viewer','DELETE /api/documents/:id':'member',
  'GET /api/settings':'viewer','PUT /api/settings':'owner','GET /api/ingest':'viewer','POST /api/ingest/run':'owner',
  'GET /api/sources':'viewer','POST /api/sources':'owner','PATCH /api/sources/:id':'owner','DELETE /api/sources/:id':'owner',
+ 'GET /api/onboarding':'viewer',
  'GET /api/users':'owner','POST /api/users':'owner','PATCH /api/users/:id':'owner','GET /api/audit':'owner'};
 // signing in and out, and the two doors that have their own key
-const OTHER=['POST /api/login','POST /api/logout','POST /api/session/lock','POST /api/session/activity','GET /api/me','POST /api/me/password','POST /api/external/opportunities'];
+const OTHER=['POST /api/login','POST /api/logout','POST /api/session/lock','POST /api/session/activity','GET /api/me','POST /api/me/guide','POST /api/me/password','POST /api/external/opportunities'];
 const LEVEL={viewer:1,member:2,owner:3},PASSWORD='Temporary-7781!';
 
 let server,people;

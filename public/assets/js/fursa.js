@@ -20,7 +20,7 @@ const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const query=name=>new URLSearchParams(location.search).get(name)||'';
 
 // What the current page needs, as last read from the server.
-let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT,DRAFTS;
+let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT,DRAFTS,ONBOARD;
 const canWrite=()=>ME.role!=='viewer';
 const mineOrOwner=userId=>canWrite()&&(ME.role==='owner'||userId===ME.id);
 
@@ -48,6 +48,7 @@ async function load(){
  ALL=await everything();
  if(page==='opportunity')ONE=await api('GET','api/opportunities/'+encodeURIComponent(query('id'))).catch(e=>{if([400,404].includes(e.status))return null;throw e});
  if(page==='opportunity'&&ONE){DRAFTS=await api('GET',`api/opportunities/${ONE.id}/drafts`);bringBack()}
+ if(page==='dash'&&isOwner())ONBOARD=await api('GET','api/onboarding').catch(()=>null);
  if(page==='settings')[SETTINGS,SOURCES,COLLECT]=await Promise.all(['api/settings','api/sources','api/ingest'].map(u=>api('GET',u)));
  if(page==='docs')FILES=await api('GET','api/documents?library=1');
  if(page==='search')FOUND=query('q').trim()?await everything(query('q').trim()):[];
@@ -113,6 +114,25 @@ const row=i=>`<a class="dx-row" href="${link(i)}"><span class="dx-stripe" style=
  <span class="dx-main"><span class="d-block fw-semibold text-body">${esc(i.title)}</span><span class="d-block text-muted small">${esc(i.organisation)} · ${esc(amount(i))}</span></span>
  <span class="dx-end">${stageBadge(i.stage)}<span class="dx-due ${i.deadline&&left(i.deadline)<0?'late':'now'}">${!i.deadline?'No deadline':left(i.deadline)<0?'Deadline passed':left(i.deadline)===0?'Due today':plural(left(i.deadline),'day')+' left'}</span></span></a>`;
 
+// Getting started: every step is read from the real data. Only the owner sees it.
+function started(){
+ if(!isOwner()||!ONBOARD)return '';
+ const list=ONBOARD.steps,done=list.filter(x=>x.done).length,all=done===list.length;
+ if(ONBOARD.hidden)return all?'':'<p class="small mb-3"><button type="button" class="btn btn-link p-0" id="guide-show"><i class="bx bx-rocket me-1"></i>Show the getting-started checklist</button></p>';
+ const row=x=>`<li class="list-group-item d-flex gap-3 px-0 align-items-start"><i class="bx ${x.done?'bxs-check-circle text-success':'bx-circle text-muted'} font-size-22 mt-1" aria-hidden="true"></i><div class="flex-grow-1"><a class="fw-semibold ${x.done?'text-muted text-decoration-line-through':''}" href="${x.href}"><span class="visually-hidden">${x.done?'Done: ':'To do: '}</span>${esc(x.title)}</a>${x.done?'':`<div class="small text-muted">${esc(x.hint)}</div>`}</div></li>`;
+ return card(`<span class="d-flex justify-content-between align-items-center gap-2"><span><i class="bx bx-rocket me-1"></i>${all?'You are all set':'Getting started'} <span class="text-muted fw-normal small">${done} of ${list.length} done</span></span><button type="button" class="btn btn-sm btn-light" id="guide-hide">Hide</button></span>`,
+  `<div class="progress mb-2" style="height:6px" role="progressbar" aria-label="Getting started progress" aria-valuenow="${done}" aria-valuemin="0" aria-valuemax="${list.length}"><div class="progress-bar" style="width:${done/list.length*100}%"></div></div><ul class="list-group list-group-flush">${list.map(row).join('')}</ul>`);
+}
+const WELCOME={
+ owner:['You can do everything: change settings, watch Instagram accounts, manage people, and delete.','Start with the getting-started checklist on this page.'],
+ member:['You can add and edit opportunities, checklists, notes, documents and drafts.','Settings and deleting belong to an owner.'],
+ viewer:['You can read everything but not change it.','Ask an owner if you need to edit.']};
+function welcome(){
+ const [what,next]=WELCOME[ME.role]||WELCOME.viewer;
+ // shown once: it counts as seen the moment it appears
+ api('POST','api/me/guide',{welcomeSeen:true}).catch(e=>console.warn(e.message));ME.seenWelcome=true;
+ dialog(`Welcome, ${esc(ME.name.split(' ')[0])}`,`<p>Fursa Desk finds funding and competition announcements, helps you decide which to chase, and keeps every application in one place.</p><p>You are <b>${esc({owner:'an owner',member:'a member',viewer:'a viewer'}[ME.role]||ME.role)}</b>. ${esc(what)}</p><p class="mb-2"><b>How it works</b></p><ol class="mb-3"><li>Posts are collected into your <b>Inbox</b>.</li><li>You add the good ones to the <b>pipeline</b> and work through the stages.</li><li>The AI can draft an application. <b>You</b> read it and submit it yourself.</li></ol><p class="mb-0">${esc(next)}</p>`,'Got it',async()=>{});
+}
 function dash(){
  const items=boardItems(),waiting=inboxItems();
  const count=s=>items.filter(i=>i.stage===s).length;
@@ -129,6 +149,7 @@ function dash(){
  const hour=new Date().getHours();
  const need=soon?`<span class="text-danger fw-semibold">${plural(soon,'deadline is','deadlines are')} close</span>`:late?`<span class="text-danger fw-semibold">${plural(late,'deadline has','deadlines have')} passed</span>`:'no deadlines are close';
  return title(`Good ${hour<12?'morning':hour<17?'afternoon':'evening'}, ${esc(ME.name.split(' ')[0])}`,`${new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${need}`,newButton())
+ +started()
  +`<div class="row g-3 mb-3">${stat('Inbox',waiting.length,'waiting for you','bx-envelope','primary','inbox.html')}${stat('Applying',count('Applying'),'being prepared','bx-edit','warning','pipeline.html')}${stat('Submitted',count('Submitted'),'waiting for a result','bx-send','info','pipeline.html')}${stat('Closing soon',soon,`${SOON} days or less`,'bx-alarm-exclamation','danger','pipeline.html?show=soon')}${stat('Won',count('Won'),'successful','bx-check-circle','success','pipeline.html')}</div>
  ${card('<span class="d-flex justify-content-between align-items-center">Pipeline <a href="pipeline.html" class="btn btn-sm btn-soft-primary">Open board</a></span>',bar)}
  <div class="row"><div class="col-xl-8">${card('Needs attention',`<p class="text-muted small">Not submitted yet, and closing within ${SOON} days or already closed</p>`+(attention.length?attention.map(row).join(''):empty('Nothing needs attention.')),'card-h-100')}</div>
@@ -325,13 +346,13 @@ function settings(){
  const select=(name,label,options)=>`<div class="col-sm-6 mb-3"><label class="form-label" for="s-${name}">${label}</label><select class="form-select" id="s-${name}" name="${name}" data-keep ${off}>${options.map(([v,text])=>`<option value="${v}" ${String(v)===String(s[name])?'selected':''}>${esc(text)}</option>`).join('')}</select></div>`;
 const models=s.models.map(m=>[m.id,m.label]);
  const hours=Object.entries({...HOURS,...(HOURS[s.intervalHours]?{}:{[s.intervalHours]:`Every ${s.intervalHours} hours`})});
- const form=`<form id="settings-form" novalidate><label class="form-label" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="6" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><p class="small text-muted">The AI judges how well each opportunity fits this. Add what you build, where you are registered, your stage and team, and your other ventures.</p>
+ const form=`<form id="settings-form" novalidate><label class="form-label" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="6" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><div class="small text-muted mb-3"><p class="mb-1">The AI judges how well each opportunity fits this. A short profile gives vague scores. Include:</p><ul class="mb-2"><li>You: name, age, gender (some grants need it), citizenship</li><li>Company: what it builds, when it started, BRELA registration and tax (TIN) status</li><li>Where you are, your stage, your traction and team size</li><li>Sector, funding so far, and what you are looking for</li></ul>${isOwner()?'<button type="button" class="btn btn-sm btn-light" id="profile-template"><i class="bx bx-edit me-1"></i>Use a template</button> <span>It adds lines with [brackets]. Replace each one, or delete the line.</span>':''}</div>
   <div class="row">${select('intervalHours','Collect automatically',hours)}${num('runsPerDay','Most runs in a day','min="1" max="24"')}${select('model','Model that reads posts',models)}${select('backupModel','Backup for reading posts',[['','None (no backup)'],...models])}${select('draftModel','Model that writes drafts',models)}${select('backupDraftModel','Backup for drafts',[['','None (no backup)'],...models])}${num('postsPerSource','Posts per account or hashtag','min="1" max="50"')}${num('maxAgeDays','Look back (days)','min="1" max="90"')}${num('dailyCapUsd','Daily AI limit (US$)','min="0" max="100" step="0.1"')}</div>
   <p class="small text-muted">A backup is used only when the first model has no key or credit, or is not answering. Posts, your profile and ticked files then go to that provider instead (Claude: Anthropic, Gemini: Google). Use a Gemini key with billing turned on: Google may use content sent with a free key to improve its products. Prices are in <code>ingest/llm.js</code>.</p>
   <p class="small text-muted">Apify charges for each post: at most ${s.runsPerDay} runs × ${plural(SOURCES.filter(x=>x.active).length,'watched source')} × ${s.postsPerSource} posts = ${s.runsPerDay*SOURCES.filter(x=>x.active).length*s.postsPerSource} posts a day.</p>
   ${isOwner()?'<button class="btn btn-primary">Save settings</button>':'<p class="text-muted mb-0">Only an owner can change these.</p>'}</form>`;
- return title('Settings','What to watch on Instagram, and how the AI reads it')+`<div class="row"><div class="col-xl-7">${card('Watched on Instagram',`<p class="text-muted small">Public accounts and hashtags only.</p><ul class="list-group list-group-flush">${list}</ul>${add}`)}${card('AI models',form)}</div>
-  <div class="col-xl-5">${card('Collection',`<div id="ingest-status">${collectStatus()}</div>`)}</div></div>`;
+ return title('Settings','What to watch on Instagram, and how the AI reads it')+`<div class="row"><div class="col-xl-7"><div id="sources">${card('Watched on Instagram',`<p class="text-muted small">Public accounts and hashtags only.</p><ul class="list-group list-group-flush">${list}</ul>${add}`)}</div><div id="profile">${card('AI models',form)}</div></div>
+  <div class="col-xl-5" id="run">${card('Collection',`<div id="ingest-status">${collectStatus()}</div>`)}</div></div>`;
 }
 let poll;
 function wireStatus(){
@@ -345,8 +366,17 @@ function wireStatus(){
   $('#ingest-status').innerHTML=collectStatus();wireStatus();
  },3000);
 }
+const TEMPLATE='Founder: [name, age, gender if relevant, citizenship]\nCompany: [name, what it builds, year started]\nRegistration: [BRELA registered? how long, tax/TIN status]\nLocation: [city, country]\nStage: [idea / prototype / first customers / revenue]\nTraction: [users, customers, revenue range]\nTeam: [number of people, roles]\nSector: [e.g. fintech, agritech, education]\nFunding so far: [none / grants / investors]\nLooking for: [grants, competitions, accelerators, amounts]';
 function settingsWidgets(){
  wireStatus();
+ if($('#profile-template'))$('#profile-template').onclick=()=>{
+  const box=$('#s-profile'),old=box.value.trim();
+  const add=()=>{box.value=(old?old+'\n\n':'')+TEMPLATE;box.focus()};
+  // never wipe what is already written: the template goes below it
+  add();
+ };
+ // links from the checklist land on the right card
+ if(location.hash&&document.getElementById(location.hash.slice(1)))document.getElementById(location.hash.slice(1)).scrollIntoView();
  document.querySelectorAll('[data-watch]').forEach(x=>x.onchange=()=>act(()=>api('PATCH','api/sources/'+x.dataset.watch,{active:x.checked}),'Saved'));
  document.querySelectorAll('[data-del-source]').forEach(x=>x.onclick=()=>confirmDelete('Stop watching?',x.dataset.name+' will be removed from the list.','api/sources/'+x.dataset.delSource));
  if($('#source-form'))$('#source-form').onsubmit=async e=>{
@@ -394,13 +424,16 @@ function dialog(heading,body,okText,onOk,danger){
  modal.show();
 }
 // Reads the page's data again and redraws. Returns false, with a message on screen, when that fails.
+function guide(hidden){return act(async()=>{await api('POST','api/me/guide',{hidden});ONBOARD.hidden=hidden},hidden?'Hidden. Bring it back from the top of the dashboard.':'Checklist is back','info')}
 async function refresh(){
  try{await load()}
  catch(e){
   $('#page').innerHTML=card('',empty(esc(e.message),'<button type="button" class="btn btn-primary" id="retry">Try again</button>'));
   $('#retry').onclick=start;return false;
  }
- draw();return true;
+ draw();
+ if(!ME.seenWelcome&&$('#page').dataset.page==='dash')welcome();
+ return true;
 }
 // One change: send it, then show what the server now holds (also after an error, so the page never lies).
 async function act(work,message,type){
@@ -557,6 +590,8 @@ function draw(){
   dialog('Dismiss this opportunity?',`<p class="mb-0">${esc(o.title)} will be removed from your Inbox. You can restore it later.</p>`,'Dismiss',async()=>{await change(o.id,{stage:'Dismissed'});await refresh();toast('Dismissed','info')},true)});
  el.querySelectorAll('[data-new]').forEach(x=>x.onclick=newOpportunity);
  uploader();wireFiles();
+ if($('#guide-hide'))$('#guide-hide').onclick=()=>guide(true);
+ if($('#guide-show'))$('#guide-show').onclick=()=>guide(false);
  if(el.dataset.page==='settings')settingsWidgets();
  if(el.dataset.page==='calendar')bigCalendar();
  if(el.dataset.page==='pipeline')board();

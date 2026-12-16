@@ -435,3 +435,90 @@ test('the bell lists what is closing, and a calendar file can be downloaded',asy
   await ctx.close();
  }
 });
+
+// ---- Getting started ----
+const stepsOf=async()=>Object.fromEntries((await api.get('api/onboarding')).data.steps.map(x=>[x.key,x.done]));
+
+test('the checklist reads real data, and each step turns done when its work is done',async()=>{
+ await sql("DELETE FROM settings WHERE key='ingest'");await sql('TRUNCATE sources,ingest_runs RESTART IDENTITY CASCADE');
+ await sql('TRUNCATE opportunities,documents RESTART IDENTITY CASCADE');
+ let s=await stepsOf();
+ assert.deepStrictEqual([s.profile,s.source,s.documents,s.run,s.approve],[false,false,false,false,false]);
+ // too short, still the template, or still holding [brackets]: not done
+ const long='Founder: Asha, 29, Tanzanian. Company: Odessa Lab builds software for small shops in Dar es Salaam since 2022. Registered with BRELA and has a TIN. Stage: first customers. Team: four people. Sector: fintech and retail. Looking for grants and competitions up to USD 50,000.';
+ assert.strictEqual((await api.call('PUT','api/settings',{profile:'Short text'})).status,200);
+ assert.strictEqual((await stepsOf()).profile,false);
+ await api.call('PUT','api/settings',{profile:long+' [fill in]'});
+ assert.strictEqual((await stepsOf()).profile,false,'brackets mean it is unfinished');
+ await api.call('PUT','api/settings',{profile:long});
+ assert.strictEqual((await stepsOf()).profile,true);
+ assert.strictEqual((await api.post('api/sources',{kind:'account',value:'sample_grants'})).status,201);
+ await sql("INSERT INTO ingest_runs(finished_at,status) VALUES(now(),'done')");
+ await sql("INSERT INTO documents(name,mime,size,data) VALUES('Sample: profile.txt','text/plain',1,'x')").catch(async()=>{
+  // the table may have more columns: use the real upload instead
+  const f=new FormData();f.append('file',new Blob(['x'],{type:'text/plain'}),'Sample-profile.txt');assert.strictEqual((await api.post('api/documents',f)).status,201);
+ });
+ await api.post('api/opportunities',SEED[1]);
+ s=await stepsOf();
+ assert.ok(s.profile&&s.source&&s.documents&&s.run&&s.approve);
+});
+
+test('the guide call rejects a bad body',async()=>{
+ for(const body of [{},{hidden:'yes'},{welcomeSeen:false},{hidden:1}])assert.strictEqual((await api.post('api/me/guide',body)).status,400,JSON.stringify(body));
+ assert.strictEqual((await api.post('api/me/guide',{hidden:false})).status,200);
+});
+
+test('the welcome shows once, on the dashboard only, and the checklist can be hidden and brought back',async()=>{
+ await sql("UPDATE users SET seen_welcome=FALSE,onboarding_hidden=FALSE");
+ let {page,errors,ctx}=await open('settings.html');
+ assert.strictEqual(await page.locator('.modal.show').count(),0,'no pop-up away from the dashboard');
+ await page.goto(base+'index.html');await page.waitForLoadState('networkidle');
+ const dlg=page.locator('.modal.show');await dlg.waitFor();
+ assert.match(await dlg.innerText(),/Welcome, Davy/);
+ await dlg.getByRole('button',{name:'Got it'}).click();await dlg.waitFor({state:'hidden'});
+ assert.strictEqual((await sql("SELECT seen_welcome FROM users WHERE email=$1",[OWNER.email]))[0].seen_welcome,true);
+ await page.reload();await page.waitForLoadState('networkidle');
+ assert.strictEqual(await page.locator('.modal.show').count(),0,'not again after a reload');
+ const box=page.locator('.card',{hasText:'Getting started'});
+ await box.waitFor();assert.match(await box.innerText(),/\d of 6 done/);
+ assert.ok(await box.getByRole('link',{name:/Write your profile/}).getAttribute('href').then(h=>h==='settings.html#profile'));
+ await page.getByRole('button',{name:'Hide'}).click();await toast(page,'Hidden');
+ assert.strictEqual(await box.count(),0);
+ await page.reload();await page.waitForLoadState('networkidle');
+ assert.strictEqual(await page.locator('.card',{hasText:'Getting started'}).count(),0,'stays hidden');
+ await page.getByRole('button',{name:'Show the getting-started checklist'}).click();
+ await page.locator('.card',{hasText:'Getting started'}).waitFor();
+ assert.deepStrictEqual(errors,[]);
+ await ctx.close();
+});
+
+test('a member sees the welcome but no checklist, and the checklist fits a phone',async()=>{
+ const password='Temporary-7781!';
+ await api.post('api/users',{name:'Mia Member',email:'mia@example.com',role:'member',password});
+ await sql("UPDATE users SET must_change_password=FALSE,seen_welcome=FALSE WHERE email='mia@example.com'");
+ const c0=await browser.newContext();await c0.request.post(base+'api/login',{data:{email:'mia@example.com',password}});
+ const cookies=await c0.storageState();await c0.close();
+ const {page,errors,ctx}=await open('index.html','desktop',{cookies});
+ const dlg=page.locator('.modal.show');await dlg.waitFor();
+ assert.match(await dlg.innerText(),/a member/);
+ await dlg.getByRole('button',{name:'Got it'}).click();
+ assert.strictEqual(await page.getByText('Getting started').count(),0);
+ assert.deepStrictEqual(errors,[]);await ctx.close();
+ await sql('UPDATE users SET onboarding_hidden=FALSE');
+ const p=await open('index.html','phone');
+ await p.page.locator('.card',{hasText:'Getting started'}).waitFor();
+ assert.ok(await p.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'checklist is wider than the phone');
+ assert.deepStrictEqual(p.errors,[]);await p.ctx.close();
+});
+
+test('the profile template is added below what is already written, and the checklist link lands on the card',async()=>{
+ await api.call('PUT','api/settings',{profile:'My own words.'});
+ const {page,errors,ctx}=await open('settings.html#profile');
+ await page.getByRole('button',{name:'Use a template'}).click();
+ const v=await page.locator('#s-profile').inputValue();
+ assert.ok(v.startsWith('My own words.'),'existing text is kept');
+ assert.match(v,/Founder: \[name, age, gender if relevant, citizenship\]/);
+ assert.match(v,/Looking for: \[/);
+ assert.ok(await page.locator('#profile').evaluate(el=>el.getBoundingClientRect().top<innerHeight),'profile card is in view');
+ assert.deepStrictEqual(errors,[]);await ctx.close();
+});
