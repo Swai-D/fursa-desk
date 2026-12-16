@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS users(
   must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now());
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_idx ON users(lower(email));
+-- Phase 7: first-sign-in welcome and the getting-started checklist
+ALTER TABLE users ADD COLUMN IF NOT EXISTS seen_welcome BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS onboarding_hidden BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS auth_sessions(
   id UUID PRIMARY KEY,

@@ -24,12 +24,12 @@ setInterval(()=>{for(const [k,t] of tries)if(Date.now()-t.at>WINDOW)tries.delete
 // so deactivating someone or changing a role works at once.
 async function currentUser(req){
  let token;try{token=jwt.verify(req.cookies[COOKIE],SECRET,{algorithms:['HS256']})}catch{return null}
- const u=await one('SELECT u.id,u.name,u.email,u.role,u.must_change_password,s.id AS session_id,s.last_activity FROM users u JOIN auth_sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.id=$2 AND u.active',[token.id,token.jti]);
+ const u=await one('SELECT u.id,u.name,u.email,u.role,u.must_change_password,u.seen_welcome,s.id AS session_id,s.last_activity FROM users u JOIN auth_sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.id=$2 AND u.active',[token.id,token.jti]);
  if(!u)return null;
  if(Date.now()-new Date(u.last_activity).getTime()>=IDLE_MS){await q('DELETE FROM auth_sessions WHERE id=$1',[u.session_id]);return null}
  return u;
 }
-const publicUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role,mustChangePassword:u.must_change_password});
+const publicUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role,mustChangePassword:u.must_change_password,seenWelcome:u.seen_welcome});
 
 const signedIn=wrap(async(req,res,next)=>{
  const u=await currentUser(req);
