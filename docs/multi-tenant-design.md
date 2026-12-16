@@ -1,6 +1,6 @@
 # Multi-tenant design (plan only, nothing built)
 
-Status: **waiting for the founder's decisions** (section 9). This PR changes no code.
+Status: **decisions answered in section 9; M1 is next.** This PR changes no code.
 
 ## 1. What multi-tenant means here
 One Fursa Desk, many customers. Each customer has a **workspace** (an organisation). People in one workspace must never see, change or spend money on anything in another workspace. Odessa Lab runs all workspaces and holds the Apify, Anthropic and Gemini keys.
@@ -98,9 +98,19 @@ M1 is the largest and the riskiest, because it touches every query (about 1,300 
 - **Sharing Instagram fetches between customers** to save Apify cost. Posts are public, but sharing adds risk. Revisit when cost hurts.
 - **One person in several workspaces.** Not needed for a pilot.
 
-## 9. Decisions needed from the founder
-1. Start with one copy per customer for the pilot (section 2), or go straight to M1?
-2. Plan limits for a first customer (sources, runs per day, daily and monthly USD limit)?
-3. Suspended workspace: block sign-in, or read-only?
-4. Allow a `migrations/` folder, which changes the rule in CLAUDE.md?
-5. Terms and privacy text must say that posts, the profile and ticked files go to Apify, Anthropic and Google, and that Gemini must be used with billing on. Tanzania has a data protection law (2022). I am not a lawyer: please have one read the terms and tell you whether Odessa Lab must register as a data controller.
+## 9. Decisions
+The founder asked me to answer these. Each one can be changed.
+1. **Go straight to M1.** Several people from the developer group will start together, so one copy per customer (section 2) would not scale. Nobody outside Odessa Lab should be invited before M3 is merged, because M3 is what caps cost.
+2. **Limits for a new workspace** (platform admin can change any of them per workspace): free trial 30 days; 5 sources; 2 runs a day; 10 posts per source (so at most 100 posts a day); AI daily limit US$ 0.50 and monthly limit US$ 8; platform-wide limit US$ 5 a day to start. Please check these against your real Apify and AI bills from your own test and tell me the real cost of one run.
+3. **States, copied from Odessa POS and Maziwa Connect.** Active, then a 7-day grace period, then read-only for another 7 days, then locked. Suspended also means locked. Read-only means people can read, search, print and download, but nothing changes and no collection or draft runs. Nothing is ever deleted by a state change. A trial uses its end date, a paid workspace uses its paid-until date.
+4. **Yes to a `migrations/` folder** with a `schema_migrations` table. This replaces the "only IF NOT EXISTS" rule in CLAUDE.md for changes to existing tables. The rule change is made in M1's PR so you can see it.
+5. **Legal.** I will add draft `/privacy` and `/terms` pages (English), shown with a "draft awaiting legal review" notice until `LEGAL_REVIEWED=true`, like Maziwa Connect. They must name Apify, Anthropic and Google. A Tanzanian advocate must review them, and confirm whether Odessa Lab must register with the Personal Data Protection Commission. I cannot give legal advice.
+6. **No self-signup.** Every call to Apify and the AI costs real money, so a platform admin creates each workspace. A "request access" form can come later.
+
+## 10. Lessons taken from Odessa POS and Maziwa Connect
+- **A test that reads the source and fails the build** when a query on workspace data has no workspace filter (Maziwa `isolation.test.ts`). This is stronger than my `oq()` idea alone. Exceptions go in an allowlist, each with a written reason, and the test also fails if an allowlist entry no longer matches anything. I will build the same for SQL strings.
+- **Re-check the session against the database on every request:** user active, same workspace, workspace allowed. Fursa already re-reads the user on each request, so I add the workspace state to that read.
+- **Platform admins live in one reserved workspace that holds no customer data**, and a customer can never create or assign the platform role. The platform sees counts and last activity, never opportunity titles, profiles or drafts. There is no "sign in as the customer" button.
+- **Every platform action is written to the platform log and to the workspace's own log**, so the customer can see what Odessa Lab did.
+- **Billing records** (payment, period, reference, idempotency key) and a "payment notice" the customer sends and the platform admin confirms, as in Odessa POS.
+- **Plans live in the database**, with per-workspace overrides, not in code.
