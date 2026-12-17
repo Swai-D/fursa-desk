@@ -20,7 +20,7 @@ const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const query=name=>new URLSearchParams(location.search).get(name)||'';
 
 // What the current page needs, as last read from the server.
-let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT,DRAFTS,ONBOARD,PLATFORM=[];
+let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT,DRAFTS,ONBOARD,PLATFORM=[],USAGE=null;
 const canWrite=()=>ME.role!=='viewer';
 const mineOrOwner=userId=>canWrite()&&(ME.role==='owner'||userId===ME.id);
 
@@ -45,7 +45,7 @@ async function everything(search=''){
 async function load(){
  const page=$('#page').dataset.page;
  ME=ME||await api('GET','api/me');
- if(page==='platform'){PLATFORM=await api('GET','api/platform/workspaces');ALL=[];return}
+ if(page==='platform'){PLATFORM=await api('GET','api/platform/workspaces');USAGE=await api('GET','api/platform/usage');ALL=[];return}
  ALL=await everything();
  if(page==='opportunity')ONE=await api('GET','api/opportunities/'+encodeURIComponent(query('id'))).catch(e=>{if([400,404].includes(e.status))return null;throw e});
  if(page==='opportunity'&&ONE){DRAFTS=await api('GET',`api/opportunities/${ONE.id}/drafts`);bringBack()}
@@ -148,17 +148,20 @@ function banner(){
 }
 // Odessa Lab's page: counts and dates for each customer workspace, never their opportunities.
 const STATE={active:['Active','success'],trial:['Trial','info'],grace:['Grace period','warning'],readonly:['Read-only','warning'],locked:['Locked','danger'],off:['Switched off','secondary']};
+const planNote=s=>{const p=s.plan||{},bits=[p.maxSources!==undefined&&`${p.maxSources} sources`,p.runsPerDay!==undefined&&`${p.runsPerDay} runs a day`,p.dailyUsd!==undefined&&`US$ ${p.dailyUsd} a day for AI`,p.monthlyUsd!==undefined&&`US$ ${p.monthlyUsd} a month for AI`].filter(Boolean);
+ return bits.length?`<p class="small text-muted">Your plan allows up to ${bits.join(', ')}. Ask Odessa Lab if you need more.</p>`:''};
 function platform(){
  const badge=s=>{const [t,c]=STATE[s]||[s,'secondary'];return `<span class="badge bg-${c}-subtle text-${c}">${t}</span>`};
  const row=w=>`<tr><td><div class="fw-semibold">${esc(w.name)}</div><div class="small text-muted">${w.owners.map(o=>esc(o.email)).join(', ')}</div></td>
   <td>${badge(w.state)}</td><td>${DAYFMT(w.paid_until||w.trial_ends_at)}<div class="small text-muted">${w.paid_until?'paid until':w.trial_ends_at?'trial ends':'no end date'}</div></td>
-  <td>${w.people}</td><td>${w.opportunities}</td><td>${w.last_active?DAYFMT(w.last_active):'Never'}</td>
+  <td>${w.people}</td><td>${w.opportunities}</td><td>$${w.spent_today_usd.toFixed(2)}<div class="small text-muted">$${w.spent_month_usd.toFixed(2)} this month</div></td><td>${w.last_active?DAYFMT(w.last_active):'Never'}</td>
   <td class="text-end text-nowrap"><button type="button" class="btn btn-sm btn-light" data-ws-pay="${w.id}">Payment</button>
+  <button type="button" class="btn btn-sm btn-light" data-ws-limits="${w.id}">Limits</button>
   ${w.paid_until?'':`<button type="button" class="btn btn-sm btn-light" data-ws-trial="${w.id}">Extend trial</button>`}
   <button type="button" class="btn btn-sm btn-light" data-ws-reset="${w.id}">Reset owner password</button>
   ${w.status==='active'?`<button type="button" class="btn btn-sm btn-outline-danger" data-ws-off="${w.id}">Switch off</button>`:`<button type="button" class="btn btn-sm btn-outline-success" data-ws-on="${w.id}">Switch on</button>`}</td></tr>`;
- return title('Workspaces','Customers of Fursa Desk. You see counts and dates, never their opportunities.','<button type="button" class="btn btn-primary" id="ws-new"><i class="bx bx-plus me-1"></i>New workspace</button>')
-  +card('',PLATFORM.length?`<div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Workspace</th><th>Plan</th><th>Date</th><th>People</th><th>Opportunities</th><th>Last active</th><th></th></tr></thead><tbody>${PLATFORM.map(row).join('')}</tbody></table></div>`:empty('No customer workspaces yet'));
+ return title('Workspaces',`Customers of Fursa Desk. You see counts and dates, never their opportunities. AI spend today, everyone together: US$ ${USAGE.todayUsd.toFixed(2)} of US$ ${USAGE.ceilingUsd.toFixed(2)}.`,'<button type="button" class="btn btn-primary" id="ws-new"><i class="bx bx-plus me-1"></i>New workspace</button>')
+  +card('',PLATFORM.length?`<div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Workspace</th><th>Plan</th><th>Date</th><th>People</th><th>Opportunities</th><th>AI cost</th><th>Last active</th><th></th></tr></thead><tbody>${PLATFORM.map(row).join('')}</tbody></table></div>`:empty('No customer workspaces yet'));
 }
 function platformWidgets(){
  const el=$('#page'),named=id=>PLATFORM.find(w=>w.id===+id);
@@ -178,6 +181,14 @@ function platformWidgets(){
    if(!v('amountTzs')||!v('method')||!v('reference')||!v('paidUntil'))return 'Fill in the amount, method, reference and the date.';
    await api('POST',`api/platform/workspaces/${w.id}/payments`,{amountTzs:+v('amountTzs'),method:v('method'),reference:v('reference'),paidUntil:v('paidUntil'),note:v('note')||undefined});
    await refresh();toast('Payment recorded');
+  });
+ });
+ el.querySelectorAll('[data-ws-limits]').forEach(x=>x.onclick=()=>{const w=named(x.dataset.wsLimits),l=w.limits||{};
+  dialog(`Limits for ${esc(w.name)}`,'<p class="small text-muted">What this workspace may use. Its owner can only go lower. Empty means no limit from you.</p>'
+   +[['maxSources','Sources','1','50','1'],['runsPerDay','Runs per day','1','24','1'],['postsPerSource','Posts per source','1','50','1'],['dailyUsd','AI limit per day (US$)','0.05','100','0.01'],['monthlyUsd','AI limit per month (US$)','0.05','2000','0.01'],['draftsAtOnce','Drafts at once','1','5','1']]
+    .map(([k,t,min,max,step])=>field(k,t,'number',`min="${min}" max="${max}" step="${step}"`,l[k]??'')).join(''),'Save limits',async d=>{
+   const body={};for(const k of ['maxSources','runsPerDay','postsPerSource','dailyUsd','monthlyUsd','draftsAtOnce']){const v=String(d.get(k)||'').trim();if(v!=='')body[k]=+v}
+   await api('POST',`api/platform/workspaces/${w.id}/limits`,body);await refresh();toast('Limits saved');
   });
  });
  el.querySelectorAll('[data-ws-trial]').forEach(x=>x.onclick=()=>{const w=named(x.dataset.wsTrial);
@@ -414,6 +425,7 @@ const models=s.models.map(m=>[m.id,m.label]);
  const form=`<form id="settings-form" novalidate><label class="form-label" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="6" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><div class="small text-muted mb-3"><p class="mb-1">The AI judges how well each opportunity fits this. A short profile gives vague scores. Include:</p><ul class="mb-2"><li>You: name, age, gender (some grants need it), citizenship</li><li>Company: what it builds, when it started, BRELA registration and tax (TIN) status</li><li>Where you are, your stage, your traction and team size</li><li>Sector, funding so far, and what you are looking for</li></ul>${isOwner()?'<button type="button" class="btn btn-sm btn-light" id="profile-template"><i class="bx bx-edit me-1"></i>Use a template</button> <span>It adds lines with [brackets]. Replace each one, or delete the line.</span>':''}</div>
   <div class="row">${select('intervalHours','Collect automatically',hours)}${num('runsPerDay','Most runs in a day','min="1" max="24"')}${select('model','Model that reads posts',models)}${select('backupModel','Backup for reading posts',[['','None (no backup)'],...models])}${select('draftModel','Model that writes drafts',models)}${select('backupDraftModel','Backup for drafts',[['','None (no backup)'],...models])}${num('postsPerSource','Posts per account or hashtag','min="1" max="50"')}${num('maxAgeDays','Look back (days)','min="1" max="90"')}${num('dailyCapUsd','Daily AI limit (US$)','min="0" max="100" step="0.1"')}</div>
   <p class="small text-muted">A backup is used only when the first model has no key or credit, or is not answering. Posts, your profile and ticked files then go to that provider instead (Claude: Anthropic, Gemini: Google). Use a Gemini key with billing turned on: Google may use content sent with a free key to improve its products. Prices are in <code>ingest/llm.js</code>.</p>
+  ${planNote(s)}
   <p class="small text-muted">Apify charges for each post: at most ${s.runsPerDay} runs × ${plural(SOURCES.filter(x=>x.active).length,'watched source')} × ${s.postsPerSource} posts = ${s.runsPerDay*SOURCES.filter(x=>x.active).length*s.postsPerSource} posts a day.</p>
   ${isOwner()?'<button class="btn btn-primary">Save settings</button>':'<p class="text-muted mb-0">Only an owner can change these.</p>'}</form>`;
  return title('Settings','What to watch on Instagram, and how the AI reads it')+`<div class="row"><div class="col-xl-7"><div id="sources">${card('Watched on Instagram',`<p class="text-muted small">Public accounts and hashtags only.</p><ul class="list-group list-group-flush">${list}</ul>${add}`)}</div><div id="profile">${card('AI models',form)}</div></div>

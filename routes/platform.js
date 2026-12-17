@@ -3,7 +3,7 @@
 // and there is no "sign in as the customer". Every action is written to the customer's own log and to the platform log.
 const crypto=require('crypto'),bcrypt=require('bcryptjs');
 const {q,one,tx}=require('../db'),{fail,wrap,id,text,date}=require('../http'),{platformOnly}=require('../auth'),audit=require('../audit');
-const {accessState}=require('../workspace');
+const {accessState}=require('../workspace'),limits=require('../limits'),budget=require('../budget');
 
 const email=v=>{const s=text(v,'Owner email',{required:true,max:200}).toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s))fail(400,'Enter a valid email address');return s};
 // 14 characters, no look-alikes (0/O, 1/l/I). Shown once; the owner must change it at first sign-in.
@@ -12,7 +12,9 @@ const tempPassword=()=>Array.from(crypto.randomBytes(14),b=>ALPHABET[b%ALPHABET.
 const days=(v,label,max=90)=>{if(!Number.isInteger(v)||v<1||v>max)fail(400,`${label} must be a whole number from 1 to ${max}`);return v};
 
 const LIST=`/* global: a platform admin sees counts and dates for each workspace, never its rows */
- SELECT g.id,g.name,g.status,g.trial_ends_at,g.paid_until,g.created_at,
+ SELECT g.id,g.name,g.status,g.trial_ends_at,g.paid_until,g.created_at,g.limits,
+  (SELECT coalesce(sum(a.cost_usd),0)::float FROM ai_usage a WHERE a.organization_id=g.id AND (a.created_at AT TIME ZONE 'Africa/Dar_es_Salaam')::date=(now() AT TIME ZONE 'Africa/Dar_es_Salaam')::date) AS spent_today_usd,
+  (SELECT coalesce(sum(a.cost_usd),0)::float FROM ai_usage a WHERE a.organization_id=g.id AND date_trunc('month',a.created_at AT TIME ZONE 'Africa/Dar_es_Salaam')=date_trunc('month',now() AT TIME ZONE 'Africa/Dar_es_Salaam')) AS spent_month_usd,
   (SELECT count(*)::int FROM users u WHERE u.organization_id=g.id AND u.active) AS people,
   (SELECT count(*)::int FROM opportunities o WHERE o.organization_id=g.id) AS opportunities,
   (SELECT max(s.last_activity) FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE u.organization_id=g.id) AS last_active,
@@ -38,7 +40,7 @@ module.exports=app=>{
    mail=email(req.body.ownerEmail),trial=days(req.body.trialDays??30,'Trial days');
   const password=tempPassword(),hash=await bcrypt.hash(password,12);
   const made=await tx(async run=>{
-   const [g]=await run("INSERT INTO organizations(name,trial_ends_at) VALUES($1,now()+make_interval(days=>$2)) RETURNING id,name,trial_ends_at",[name,trial]);
+   const [g]=await run("INSERT INTO organizations(name,trial_ends_at,limits) VALUES($1,now()+make_interval(days=>$2),$3) RETURNING id,name,trial_ends_at,limits",[name,trial,JSON.stringify(limits.PLAN)]);
    // an empty profile of its own: a new customer never inherits another company's text
    await run("INSERT INTO settings(organization_id,key,value) VALUES($1,'ingest',$2)",[g.id,JSON.stringify({profile:''})]);
    const [u]=await run("INSERT INTO users(organization_id,name,email,role,password_hash,must_change_password) VALUES($1,$2,$3,'owner',$4,TRUE) ON CONFLICT DO NOTHING RETURNING id",[g.id,ownerName,mail,hash]);
@@ -48,6 +50,20 @@ module.exports=app=>{
   });
   res.status(201).json({workspace:made,ownerEmail:mail,temporaryPassword:password});
  }));
+
+ // what a workspace may use. Only Odessa Lab sets this; owners can only go lower.
+ app.post('/api/platform/workspaces/:id/limits',platformOnly,wrap(async(req,res)=>{
+  const oid=id(req.params.id),change=limits.clean(req.body);
+  const row=await tx(async run=>{
+   await target(oid,run);
+   const [r]=await run("UPDATE organizations SET limits=limits||$2::jsonb WHERE id=$1 AND NOT is_platform RETURNING limits",[oid,JSON.stringify(change)]);
+   await record(run,req,oid,'set_limits',change);
+   return r;
+  });
+  res.json(row);
+ }));
+ // money spent on AI today by everyone together, against the total limit
+ app.get('/api/platform/usage',platformOnly,wrap(async(req,res)=>res.json({todayUsd:await budget.spentAll(),ceilingUsd:limits.ceiling()})));
 
  // a lost temporary password: a new one, shown once. The old one and all sessions stop working.
  app.post('/api/platform/workspaces/:id/reset-owner',platformOnly,wrap(async(req,res)=>{

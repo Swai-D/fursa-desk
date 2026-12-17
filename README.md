@@ -165,6 +165,13 @@ Set `PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD` before the first start 
 - Every action is written to the customer's own audit log ("Odessa Lab") and to the platform log.
 - The database makes sure a platform admin can only exist in the platform workspace, and a customer workspace can never hold one.
 
+### Limits and cost
+Odessa Lab sets what each workspace may use on the **Limits** button of the Workspaces page. An owner can only go lower in Settings, never higher. A new customer workspace starts with: 5 sources, 2 runs a day, 10 posts per source, US$ 0.50 of AI a day, US$ 8 of AI a month, 1 draft at a time. The first workspace has no platform limits.
+- **Day and month:** every paid AI call sets its worst price aside first. If the workspace's day or month is used up, the call is not made and the person is told which limit stopped it.
+- **Total:** `PLATFORM_DAILY_CAP_USD` (default 5) is the most all workspaces together may spend on AI in one day. The Workspaces page shows today's total against it, and each workspace's cost today and this month.
+- **Sources and drafts:** a workspace cannot add more sources than its limit, and writes only its own number of drafts at once (the whole app: 6).
+- **Check these numbers against real Apify and AI bills** before inviting many people. Apify's cost is limited by runs × sources × posts, but it is not measured in dollars.
+
 ### Privacy and terms
 `privacy.html` and `terms.html` are open to everyone and linked from sign-in. They are **drafts** and show a notice until `LEGAL_REVIEWED=true`. Have a Tanzanian lawyer read them and fill the `[...]` gaps first. Set `SUPPORT_CONTACT` to what customers should see in the plan warnings.
 
@@ -183,7 +190,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Area | Routes |
 |---|---|
 | Sign-in | `POST /api/login`, `/api/logout`, `GET /api/me`, `POST /api/me/password`, `/api/session/lock`, `/api/session/activity` |
-| Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `/reset-owner`, `GET/POST .../:id/payments` (platform admins only) |
+| Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `/reset-owner`, `/limits`, `GET /api/platform/usage`, `GET/POST .../:id/payments` (platform admins only) |
 | Getting started | `GET /api/onboarding` (the six steps, read from real data), `POST /api/me/guide` (`welcomeSeen`, `hidden`; each person's own) |
 | Opportunities | `GET, POST /api/opportunities`, `GET, PATCH, DELETE /api/opportunities/:id` |
 | Checklist and notes | `POST /api/opportunities/:id/checklist` or `/notes`, `PATCH, DELETE /api/checklist/:id` or `/api/notes/:id` |

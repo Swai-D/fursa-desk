@@ -1,5 +1,5 @@
 // The few things the owner can change on the Settings page.
-const {q,one}=require('./db'),{fail,text}=require('./http'),{MODELS}=require('./ingest/llm');
+const {q,one}=require('./db'),limits=require('./limits'),{fail,text}=require('./http'),{MODELS}=require('./ingest/llm');
 const DEFAULTS={
  profile:'Odessa Lab Technologies: a software company in Tanzania.',
  model:'claude-haiku-5-5',
@@ -29,9 +29,13 @@ const RULES={
 async function read(org){
  if(!Number.isInteger(org))throw new Error('Settings are read for one workspace.'); // a missing workspace must fail, not return defaults
  const row=await one("SELECT value FROM settings WHERE organization_id=$1 AND key='ingest'",[org]);
- return {...DEFAULTS,...row?.value};
+ // what the plan allows always wins over what the owner chose
+ return limits.clamp({...DEFAULTS,...row?.value},await limits.of(org));
 }
 async function write(org,body,run=q){
+ const plan=await limits.of(org),over=[['runsPerDay','runsPerDay','runs a day'],['postsPerSource','postsPerSource','posts per source'],['dailyCapUsd','dailyUsd','US$ a day']]
+  .find(([k,l])=>body[k]!==undefined&&plan[l]!==undefined&&body[k]>plan[l]);
+ if(over)fail(400,`Your plan allows at most ${plan[over[1]]} ${over[2]}. Ask Odessa Lab for more.`);
  const changes=Object.fromEntries(Object.keys(RULES).filter(k=>body[k]!==undefined).map(k=>[k,RULES[k](body[k])]));
  if(!Object.keys(changes).length)fail(400,'Nothing to change');
  await run("INSERT INTO settings(organization_id,key,value) VALUES($1,'ingest',$2) ON CONFLICT(organization_id,key) DO UPDATE SET value=settings.value||excluded.value",[org,JSON.stringify(changes)]);

@@ -555,6 +555,14 @@ test('Odessa Lab: make a workspace, record a payment, switch it off, on desktop 
    await pay.getByRole('button',{name:'Record payment'}).click();await toast(page,'Payment recorded');
    assert.match(await page.locator('tr',{hasText:'Sample: Browser Co'}).innerText(),/Active[\s\S]*paid until/);
    assert.strictEqual(await page.locator('tr',{hasText:'Sample: Browser Co'}).getByRole('button',{name:'Extend trial'}).count(),0);
+   // limits start at the plan and can be changed
+   await page.locator('tr',{hasText:'Sample: Browser Co'}).getByRole('button',{name:'Limits'}).click();
+   const lim=page.locator('.modal.show');await lim.waitFor();
+   assert.strictEqual(await lim.getByLabel('Sources').inputValue(),'5');
+   await lim.getByLabel('Sources').fill('8');await lim.getByLabel('AI limit per day (US$)').fill('0.75');
+   await lim.getByRole('button',{name:'Save limits'}).click();await toast(page,'Limits saved');
+   assert.deepStrictEqual((await sql("SELECT limits->>'maxSources' AS s,limits->>'dailyUsd' AS d FROM organizations WHERE name='Sample: Browser Co'"))[0],{s:'8',d:'0.75'});
+   assert.match(await page.locator('.page-subtitle,p').filter({hasText:'AI spend today'}).first().innerText(),/of US\$ \d+\.\d\d/);
    // switch off
    await page.locator('tr',{hasText:'Sample: Browser Co'}).getByRole('button',{name:'Switch off'}).click();
    await page.locator('.modal.show').getByRole('button',{name:'Switch off'}).click();await toast(page,'switched off');

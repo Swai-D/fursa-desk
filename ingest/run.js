@@ -15,7 +15,7 @@ async function noRoom(org,s,models){
  if(!models.length)return null;
  const next=Math.min(...models.map(llm.nextCallCost));
  if(next>s.dailyCapUsd)return `The daily limit is too low to read even one post with this model. It needs at least US$ ${(Math.ceil(next*100)/100).toFixed(2)}.`;
- return await spentToday(org)+next>s.dailyCapUsd?'Daily cost limit reached. Waiting posts are read tomorrow.':null;
+ return budget.say(await budget.blocked(org,{estimate:next,cap:s.dailyCapUsd,monthlyCap:s.monthlyCapUsd}),s.monthlyCapUsd);
 }
 
 // Captions are often reused ("Applications are open, link in bio"), so the picture's file name counts too.
@@ -71,7 +71,7 @@ async function read(org,s,report,halted){
   for(const model of up()){
    if(down.has(model))continue;
    // the price is set aside first: a draft being written at the same time counts it too
-   const money=await budget.reserve({org,model,estimate:llm.nextCallCost(model),cap:s.dailyCapUsd,rawPostId:post.id});
+   const money=await budget.reserve({org,model,estimate:llm.nextCallCost(model),cap:s.dailyCapUsd,monthlyCap:s.monthlyCapUsd,rawPostId:post.id});
    if(!money)continue;
    const tries=budget.watch(),lost=()=>tries.lost*llm.nextCallCost(model);
    try{
@@ -99,7 +99,7 @@ async function read(org,s,report,halted){
   }
   if(!handled){
    if(!up().length)return; // every model is down, and that has been reported
-   report.problems.push('Daily cost limit reached. Waiting posts are read tomorrow.');return;
+   report.problems.push(await noRoom(org,s,up())||'Daily cost limit reached. Waiting posts are read tomorrow.');return;
   }
  }
 }

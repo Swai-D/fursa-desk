@@ -1,7 +1,7 @@
 // Application drafts. Every save is a new version; old ones are never overwritten.
 const {q,one,tx}=require('../db'),{fail,wrap,id,text}=require('../http'),{allow}=require('../auth'),audit=require('../audit');
-const settings=require('../settings'),llm=require('../ingest/llm'),drafts=require('../drafts');
-const AT_ONCE=2,MAX_FILES=10,MAX_BYTES=15*1024*1024,MAX_BODY=100000;
+const settings=require('../settings'),llm=require('../ingest/llm'),drafts=require('../drafts'),limits=require('../limits');
+const AT_ONCE=6,MAX_FILES=10,MAX_BYTES=15*1024*1024,MAX_BODY=100000;
 
 const find=async(org,oid)=>await one('SELECT * FROM opportunities WHERE id=$1 AND organization_id=$2',[id(oid),org])||fail(404,'Opportunity not found');
 // latest: the newest version the person had seen, so a newer one is not buried without them knowing
@@ -23,7 +23,7 @@ module.exports=app=>{
   // who writes, and who takes over if that fails
   const names=line.map(m=>llm.provider(m)),first=llm.provider(line[0]||s.draftModel);
   res.json({ready:line.length>0,setup:line.length?null:`Set ${first.key} on the server to use this.`,writer:first.name,
-   senders:[...new Set(names.map(p=>`${p.name} (${p.company})`))],backup:line[1]?names[1].name:null,writing:writing.has(o.id),
+   senders:[...new Set(names.map(p=>`${p.name} (${p.company})`))],backup:line[1]?names[1].name:null,writing:writing.has(req.org+':'+o.id),
    files:files.map(f=>({id:f.id,name:f.name,size:f.size,library:!f.opportunity_id,readable:!!drafts.kind(f.name)})),
    versions:await q(`SELECT d.id,d.version,d.body,d.created_at,u.name AS author FROM drafts d LEFT JOIN users u ON u.id=d.created_by AND u.organization_id=d.organization_id WHERE d.opportunity_id=$1 AND d.organization_id=$2 ORDER BY d.version DESC LIMIT 50`,[o.id,req.org])});
  }));
@@ -33,7 +33,7 @@ module.exports=app=>{
   res.status(201).json(await save(req.user,o.id,body,'update',req.body.latest));
  }));
  app.post('/api/opportunities/:id/drafts/generate',allow('data.write'),wrap(async(req,res)=>{
-  const o=await find(req.org,req.params.id),s=await settings.read(req.org),line=llm.lineup(s.draftModel,s.backupDraftModel);
+  const o=await find(req.org,req.params.id),s=await settings.read(req.org),plan=await limits.of(req.org),line=llm.lineup(s.draftModel,s.backupDraftModel);
   if(!line.length)fail(400,`Set ${llm.provider(s.draftModel).key} on the server first`);
   const questions=text(req.body.questions,'Questions',{max:10000}),instructions=text(req.body.instructions,'Instructions',{max:2000});
   const wanted=req.body.documentIds??[];
@@ -45,17 +45,18 @@ module.exports=app=>{
   const unreadable=found.find(f=>!drafts.kind(f.name));
   if(unreadable)fail(400,`${name(line[0])} cannot read ${unreadable.name}. Save it as PDF or text and upload that.`);
   if(found.reduce((n,f)=>n+f.size,0)>MAX_BYTES)fail(400,'The ticked files are larger than 15 MB together. Tick fewer.');
-  if(writing.has(o.id))fail(409,'A draft is already being written for this opportunity');
-  if(writing.size>=AT_ONCE)fail(409,'The AI is busy with other drafts. Try again in a minute.');
-  writing.add(o.id);
+  const key=req.org+':'+o.id,mine=[...writing].filter(k=>k.startsWith(req.org+':')).length;
+  if(writing.has(key))fail(409,'A draft is already being written for this opportunity');
+  if(mine>=(plan.draftsAtOnce??2)||writing.size>=AT_ONCE)fail(409,'The AI is busy with other drafts. Try again in a minute.');
+  writing.add(key);
   try{
-   const made=await drafts.write({org:req.org,models:line,cap:s.dailyCapUsd,profile:s.profile,opportunity:o,questions,instructions,
+   const made=await drafts.write({org:req.org,models:line,cap:s.dailyCapUsd,monthlyCap:s.monthlyCapUsd,profile:s.profile,opportunity:o,questions,instructions,
     checklist:await q('SELECT label,done FROM checklist_items WHERE opportunity_id=$1 AND organization_id=$2 ORDER BY position,id',[o.id,req.org]),
     notes:await q('SELECT body FROM notes WHERE opportunity_id=$1 AND organization_id=$2 ORDER BY id',[o.id,req.org]),
     files:ids.length?await q('SELECT name,data FROM documents WHERE id=ANY($1) AND organization_id=$2 ORDER BY id',[ids,req.org]):[]});
    const row=await save(req.user,o.id,made.body.slice(0,MAX_BODY).toWellFormed(),'generate',undefined,{model:made.model});
    // when the first model failed, the person is told which one wrote this and why
    res.status(201).json({...row,model:made.model,writer:name(made.model),...(made.failed.length&&{backupUsed:true,firstFailure:made.failed[0].error.message,firstWriter:name(made.failed[0].model)})});
-  }finally{writing.delete(o.id)}
+  }finally{writing.delete(key)}
  }));
 };
