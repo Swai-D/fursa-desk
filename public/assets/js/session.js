@@ -39,7 +39,7 @@ fetch('/api/me').then(async r=>{
  if(!r.ok)return go('login.html');
  me=await r.json();
  $('me-name').textContent=me.name;$('me-initial').textContent=me.name.charAt(0).toUpperCase();
- $('me-role').textContent=me.role.charAt(0).toUpperCase()+me.role.slice(1);
+ $('me-role').textContent=me.platformAdmin?'Odessa Lab admin':me.role.charAt(0).toUpperCase()+me.role.slice(1);
  activity();
  ['pointerdown','pointermove','keydown','scroll','touchstart','wheel'].forEach(n=>document.addEventListener(n,activity,{passive:true}));
  setInterval(check,BEAT);

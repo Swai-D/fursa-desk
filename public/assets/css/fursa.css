@@ -104,3 +104,6 @@ body{background:#f4f6fb}
 .fd-bell-count{position:absolute;top:16px;right:4px;font-size:10px}
 .fd-bell-menu{width:320px;max-height:70vh;overflow:auto}
 @media (max-width:575.98px){.navbar-header .dropdown .dropdown-menu.fd-bell-menu{position:fixed!important;top:70px!important;left:12px!important;right:12px!important;width:auto;transform:none!important}}
+
+/* the platform page has no opportunities to search or remind about */
+body.fd-platform .us-mob,body.fd-platform #uniSearch,body.fd-platform .dropdown:has(#bell){display:none!important}

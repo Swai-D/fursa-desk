@@ -1,6 +1,6 @@
 // Who may call what. Every API route has a line here, so a new route cannot be added without deciding.
 const test=require('node:test'),assert=require('node:assert'),fs=require('node:fs'),path=require('node:path');
-const {startServer,client,sql,OWNER}=require('./helpers');
+const {startServer,client,sql,OWNER,PLATFORM}=require('./helpers');
 
 // the lowest role that may call it: viewer, member or owner
 const ROUTES={
@@ -16,6 +16,8 @@ const ROUTES={
  'GET /api/users':'owner','POST /api/users':'owner','PATCH /api/users/:id':'owner','GET /api/audit':'owner'};
 // signing in and out, and the two doors that have their own key
 const OTHER=['POST /api/login','POST /api/logout','POST /api/session/lock','POST /api/session/activity','GET /api/me','POST /api/me/guide','POST /api/me/password','POST /api/external/opportunities'];
+// Odessa Lab's own pages: platform admins only. Customer owners get 403, even the first workspace's.
+const PLATFORM_ROUTES=['GET /api/platform/workspaces','POST /api/platform/workspaces','POST /api/platform/workspaces/:id/suspend','POST /api/platform/workspaces/:id/reset-owner','POST /api/platform/workspaces/:id/reactivate','POST /api/platform/workspaces/:id/trial','GET /api/platform/workspaces/:id/payments','POST /api/platform/workspaces/:id/payments'];
 const LEVEL={viewer:1,member:2,owner:3},PASSWORD='Temporary-7781!';
 
 let server,people;
@@ -35,7 +37,7 @@ test('every route in the code is listed here',()=>{
  const root=path.join(__dirname,'..');
  const files=['auth.js',...fs.readdirSync(path.join(root,'routes')).map(f=>'routes/'+f)];
  const found=files.flatMap(f=>[...fs.readFileSync(path.join(root,f),'utf8').matchAll(/app\.(get|post|put|patch|delete)\('(\/api\/[^']*)'/g)].map(m=>m[1].toUpperCase()+' '+m[2]));
- assert.deepStrictEqual(found.sort(),[...Object.keys(ROUTES),...OTHER].sort());
+ assert.deepStrictEqual(found.sort(),[...Object.keys(ROUTES),...OTHER,...PLATFORM_ROUTES].sort());
 });
 
 for(const [route,needs] of Object.entries(ROUTES))test(`${route} needs ${needs}`,async()=>{
@@ -47,6 +49,27 @@ for(const [route,needs] of Object.entries(ROUTES))test(`${route} needs ${needs}`
   if(LEVEL[role]<LEVEL[needs])assert.strictEqual(status,403,role);
   else assert.ok(![401,403].includes(status)&&status<500,`${role} got ${status}`);
  }
+});
+
+for(const route of PLATFORM_ROUTES)test(`${route} is for platform admins only`,async()=>{
+ const [method,address]=route.split(' '),url=address.slice(1).replace(':id','999999');
+ const send=who=>who.call(method,url,['GET','DELETE'].includes(method)?undefined:{});
+ assert.strictEqual((await send(people.anonymous)).status,401,'without signing in');
+ for(const role of ['owner','member','viewer'])assert.strictEqual((await send(people[role])).status,403,role);
+ const admin=client(server.base);assert.strictEqual((await admin.signIn(PLATFORM.email,PLATFORM.password)).status,200);
+ const {status}=await send(admin);
+ assert.ok(![401,403].includes(status)&&status<500,`platform admin got ${status}`);
+});
+
+test('a platform admin has no other API, and a customer cannot become one',async()=>{
+ const admin=client(server.base);await admin.signIn(PLATFORM.email,PLATFORM.password);
+ for(const url of ['api/opportunities','api/users','api/settings','api/documents','api/audit','api/onboarding'])assert.strictEqual((await admin.get(url)).status,403,url);
+ assert.strictEqual((await admin.get('api/me')).data.platformAdmin,true);
+ // the people routes cannot set the flag, and the database refuses it in a customer workspace
+ await people.owner.post('api/users',{name:'Sneaky',email:'sneaky@example.com',role:'owner',password:PASSWORD,platformAdmin:true,is_platform_admin:true});
+ assert.strictEqual((await sql("SELECT is_platform_admin FROM users WHERE email='sneaky@example.com'"))[0].is_platform_admin,false);
+ await assert.rejects(sql("UPDATE users SET is_platform_admin=TRUE WHERE email='sneaky@example.com'"),/users_platform_matches_workspace/);
+ await assert.rejects(sql("INSERT INTO users(organization_id,name,email,role,password_hash) VALUES((SELECT id FROM organizations WHERE is_platform),'Customer in platform','cp@example.com','owner','x')"),/users_platform_matches_workspace/);
 });
 
 test('a temporary password opens nothing',async()=>{

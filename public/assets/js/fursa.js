@@ -20,7 +20,7 @@ const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const query=name=>new URLSearchParams(location.search).get(name)||'';
 
 // What the current page needs, as last read from the server.
-let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT,DRAFTS,ONBOARD;
+let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT,DRAFTS,ONBOARD,PLATFORM=[];
 const canWrite=()=>ME.role!=='viewer';
 const mineOrOwner=userId=>canWrite()&&(ME.role==='owner'||userId===ME.id);
 
@@ -45,6 +45,7 @@ async function everything(search=''){
 async function load(){
  const page=$('#page').dataset.page;
  ME=ME||await api('GET','api/me');
+ if(page==='platform'){PLATFORM=await api('GET','api/platform/workspaces');ALL=[];return}
  ALL=await everything();
  if(page==='opportunity')ONE=await api('GET','api/opportunities/'+encodeURIComponent(query('id'))).catch(e=>{if([400,404].includes(e.status))return null;throw e});
  if(page==='opportunity'&&ONE){DRAFTS=await api('GET',`api/opportunities/${ONE.id}/drafts`);bringBack()}
@@ -132,6 +133,70 @@ function welcome(){
  // shown once: it counts as seen the moment it appears
  api('POST','api/me/guide',{welcomeSeen:true}).catch(e=>console.warn(e.message));ME.seenWelcome=true;
  dialog(`Welcome, ${esc(ME.name.split(' ')[0])}`,`<p>Fursa Desk finds funding and competition announcements, helps you decide which to chase, and keeps every application in one place.</p><p>You are <b>${esc({owner:'an owner',member:'a member',viewer:'a viewer'}[ME.role]||ME.role)}</b>. ${esc(what)}</p><p class="mb-2"><b>How it works</b></p><ol class="mb-3"><li>Posts are collected into your <b>Inbox</b>.</li><li>You add the good ones to the <b>pipeline</b> and work through the stages.</li><li>The AI can draft an application. <b>You</b> read it and submit it yourself.</li></ol><p class="mb-0">${esc(next)}</p>`,'Got it',async()=>{});
+}
+// The plan, in words: a warning only when something needs doing.
+const DAYFMT=d=>d?new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Africa/Dar_es_Salaam'}):'-';
+function banner(){
+ const w=ME?.workspace;if(!w||ME.platformAdmin)return '';
+ const contact=w.contact?` Contact: ${esc(w.contact)}.`:' Contact Odessa Lab.';
+ const box=(tone,text)=>`<div class="alert alert-${tone} mb-3" role="status"><i class="bx bx-info-circle me-1" aria-hidden="true"></i>${text}</div>`;
+ if(w.state==='trial'&&w.daysLeft<=7)return box('info',`Free trial: ${plural(w.daysLeft,'day')} left. It ends on ${DAYFMT(w.endsAt)}.${contact}`);
+ if(w.state==='active'&&w.endsAt&&w.daysLeft<=7)return box('info',`Your plan ends on ${DAYFMT(w.endsAt)}.${contact}`);
+ if(w.state==='grace')return box('warning',`Your plan ended on ${DAYFMT(w.endsAt)}. Everything works until ${DAYFMT(w.readOnlyFrom)}. After that the workspace is read-only.${contact}`);
+ if(w.state==='readonly')return box('danger',`This workspace is read-only. You can read and download, but nothing can change or run until payment is confirmed. It locks on ${DAYFMT(w.lockedFrom)}. Nothing is deleted.${contact}`);
+ return '';
+}
+// Odessa Lab's page: counts and dates for each customer workspace, never their opportunities.
+const STATE={active:['Active','success'],trial:['Trial','info'],grace:['Grace period','warning'],readonly:['Read-only','warning'],locked:['Locked','danger'],off:['Switched off','secondary']};
+function platform(){
+ const badge=s=>{const [t,c]=STATE[s]||[s,'secondary'];return `<span class="badge bg-${c}-subtle text-${c}">${t}</span>`};
+ const row=w=>`<tr><td><div class="fw-semibold">${esc(w.name)}</div><div class="small text-muted">${w.owners.map(o=>esc(o.email)).join(', ')}</div></td>
+  <td>${badge(w.state)}</td><td>${DAYFMT(w.paid_until||w.trial_ends_at)}<div class="small text-muted">${w.paid_until?'paid until':w.trial_ends_at?'trial ends':'no end date'}</div></td>
+  <td>${w.people}</td><td>${w.opportunities}</td><td>${w.last_active?DAYFMT(w.last_active):'Never'}</td>
+  <td class="text-end text-nowrap"><button type="button" class="btn btn-sm btn-light" data-ws-pay="${w.id}">Payment</button>
+  ${w.paid_until?'':`<button type="button" class="btn btn-sm btn-light" data-ws-trial="${w.id}">Extend trial</button>`}
+  <button type="button" class="btn btn-sm btn-light" data-ws-reset="${w.id}">Reset owner password</button>
+  ${w.status==='active'?`<button type="button" class="btn btn-sm btn-outline-danger" data-ws-off="${w.id}">Switch off</button>`:`<button type="button" class="btn btn-sm btn-outline-success" data-ws-on="${w.id}">Switch on</button>`}</td></tr>`;
+ return title('Workspaces','Customers of Fursa Desk. You see counts and dates, never their opportunities.','<button type="button" class="btn btn-primary" id="ws-new"><i class="bx bx-plus me-1"></i>New workspace</button>')
+  +card('',PLATFORM.length?`<div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Workspace</th><th>Plan</th><th>Date</th><th>People</th><th>Opportunities</th><th>Last active</th><th></th></tr></thead><tbody>${PLATFORM.map(row).join('')}</tbody></table></div>`:empty('No customer workspaces yet'));
+}
+function platformWidgets(){
+ const el=$('#page'),named=id=>PLATFORM.find(w=>w.id===+id);
+ const field=(name,label,type='text',extra='',value='')=>`<div class="mb-3"><label class="form-label" for="w-${name}">${label}</label><input class="form-control" id="w-${name}" name="${name}" type="${type}" value="${esc(value)}" ${extra}></div>`;
+ $('#ws-new').onclick=()=>dialog('New workspace',
+  field('name','Workspace name','text','maxlength="100" required')+field('ownerName','Owner name','text','maxlength="100" required')+field('ownerEmail','Owner email','email','maxlength="200" required autocapitalize="off"')+field('trialDays','Free trial (days)','number','min="1" max="90"','30'),'Create',async d=>{
+  const v=k=>String(d.get(k)||'').trim();
+  if(!v('name')||!v('ownerName')||!v('ownerEmail'))return 'Fill in the name, the owner and the email.';
+  const made=await api('POST','api/platform/workspaces',{name:v('name'),ownerName:v('ownerName'),ownerEmail:v('ownerEmail'),trialDays:+v('trialDays')});
+  await refresh();
+  dialog('Workspace created',`<p>Send these to ${esc(made.ownerEmail)}. The password is shown <b>only once</b>. They must choose a new one at first sign-in.</p><label class="form-label" for="w-pass">Temporary password</label><input class="form-control font-monospace" id="w-pass" readonly value="${esc(made.temporaryPassword)}">`,'Done',async()=>{});
+ });
+ el.querySelectorAll('[data-ws-pay]').forEach(x=>x.onclick=()=>{const w=named(x.dataset.wsPay);
+  dialog(`Payment for ${esc(w.name)}`,field('amountTzs','Amount (TZS)','number','min="1" step="1" required')+field('method','Method','text','maxlength="40" required list="w-methods" autocomplete="off"')+'<datalist id="w-methods"><option value="M-Pesa"><option value="Selcom"><option value="Bank"><option value="Cash"></datalist>'
+   +field('reference','Receipt or reference','text','maxlength="100" required autocomplete="off"')+field('paidUntil','Paid until','date','required')+field('note','Note (optional)','text','maxlength="500"'),'Record payment',async d=>{
+   const v=k=>String(d.get(k)||'').trim();
+   if(!v('amountTzs')||!v('method')||!v('reference')||!v('paidUntil'))return 'Fill in the amount, method, reference and the date.';
+   await api('POST',`api/platform/workspaces/${w.id}/payments`,{amountTzs:+v('amountTzs'),method:v('method'),reference:v('reference'),paidUntil:v('paidUntil'),note:v('note')||undefined});
+   await refresh();toast('Payment recorded');
+  });
+ });
+ el.querySelectorAll('[data-ws-trial]').forEach(x=>x.onclick=()=>{const w=named(x.dataset.wsTrial);
+  dialog(`Extend the trial of ${esc(w.name)}`,field('days','Extra days','number','min="1" max="90" required','14'),'Extend',async d=>{
+   await api('POST',`api/platform/workspaces/${w.id}/trial`,{days:+d.get('days')});await refresh();toast('Trial extended');
+  });
+ });
+ el.querySelectorAll('[data-ws-reset]').forEach(x=>x.onclick=()=>{const w=named(x.dataset.wsReset);
+  dialog(`Reset the password of ${esc(w.name)}`,field('ownerEmail','Owner email','email','maxlength="200" required autocapitalize="off"',w.owners[0]?.email||''),'Make new password',async d=>{
+   const r=await api('POST',`api/platform/workspaces/${w.id}/reset-owner`,{ownerEmail:String(d.get('ownerEmail')||'').trim()});
+   dialog('New temporary password',`<p>Send this to ${esc(r.ownerEmail)}. It is shown <b>only once</b>. The old password and all their sessions stopped working.</p><label class="form-label" for="w-pass">Temporary password</label><input class="form-control font-monospace" id="w-pass" readonly value="${esc(r.temporaryPassword)}">`,'Done',async()=>{});
+  });
+ });
+ el.querySelectorAll('[data-ws-off]').forEach(x=>x.onclick=()=>{const w=named(x.dataset.wsOff);
+  dialog('Switch this workspace off?',`<p class="mb-0">${esc(w.name)}: everyone is signed out now and cannot sign in. Nothing is deleted.</p>`,'Switch off',async()=>{
+   await api('POST',`api/platform/workspaces/${w.id}/suspend`,{});await refresh();toast('Workspace switched off');
+  },true);
+ });
+ el.querySelectorAll('[data-ws-on]').forEach(x=>x.onclick=()=>act(()=>api('POST',`api/platform/workspaces/${x.dataset.wsOn}/reactivate`,{}),'Workspace switched on'));
 }
 function dash(){
  const items=boardItems(),waiting=inboxItems();
@@ -391,7 +456,7 @@ function settingsWidgets(){
   act(()=>api('PUT','api/settings',data),'Settings saved');
  };
 }
-const PAGES={dash,inbox,pipeline,opportunity:detail,calendar,docs,search,settings};
+const PAGES={dash,inbox,pipeline,opportunity:detail,calendar,docs,search,settings,platform};
 
 // Toasts and dialogs, as in BRELA Desk.
 const TOAST_ICON={success:'bx-check-circle',error:'bx-error-circle',info:'bx-info-circle'};
@@ -423,8 +488,8 @@ function dialog(heading,body,okText,onOk,danger){
  };
  modal.show();
 }
-// Reads the page's data again and redraws. Returns false, with a message on screen, when that fails.
 function guide(hidden){return act(async()=>{await api('POST','api/me/guide',{hidden});ONBOARD.hidden=hidden},hidden?'Hidden. Bring it back from the top of the dashboard.':'Checklist is back','info')}
+// Reads the page's data again and redraws. Returns false, with a message on screen, when that fails.
 async function refresh(){
  try{await load()}
  catch(e){
@@ -580,7 +645,7 @@ function draw(){
  // text typed but not yet added survives a redraw
  const kept=[...el.querySelectorAll('[data-keep]')].map(x=>[x.id,x.value]);
  picker?.destroy();picker=null;
- el.innerHTML=PAGES[el.dataset.page]();
+ el.innerHTML=banner()+PAGES[el.dataset.page]();
  kept.forEach(([id,value])=>{const x=document.getElementById(id);if(x)x.value=value});
  bell();
  const count=$('#inbox-count'),waiting=inboxItems().length;if(count){count.textContent=waiting;count.style.display=waiting?'':'none'}
@@ -590,6 +655,7 @@ function draw(){
   dialog('Dismiss this opportunity?',`<p class="mb-0">${esc(o.title)} will be removed from your Inbox. You can restore it later.</p>`,'Dismiss',async()=>{await change(o.id,{stage:'Dismissed'});await refresh();toast('Dismissed','info')},true)});
  el.querySelectorAll('[data-new]').forEach(x=>x.onclick=newOpportunity);
  uploader();wireFiles();
+ if(el.dataset.page==='platform')platformWidgets();
  if($('#guide-hide'))$('#guide-hide').onclick=()=>guide(true);
  if($('#guide-show'))$('#guide-show').onclick=()=>guide(false);
  if(el.dataset.page==='settings')settingsWidgets();

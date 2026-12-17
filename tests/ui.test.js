@@ -2,6 +2,7 @@
 const test=require('node:test'),assert=require('node:assert');
 const {chromium}=require('playwright');
 const {startServer,client,sql,OWNER}=require('./helpers');
+const NEW_UI_PASSWORD='Pw-'+require('node:crypto').randomBytes(9).toString('base64url')+'-cC3!';
 
 const PAGES=['index.html','inbox.html','pipeline.html','opportunity.html?id=2','calendar.html','docs.html','search.html?q=sample','settings.html'];
 const SIZES={desktop:{width:1366,height:800},phone:{width:390,height:844}};
@@ -394,7 +395,7 @@ test('a temporary password must be replaced before anything opens',async()=>{
  const {page,ctx}=await open('login.html','desktop',{cookies:signedOut});
  await page.getByLabel('Email').fill(person.email);await page.getByLabel('Password',{exact:true}).fill(person.password);
  await page.getByRole('button',{name:'Sign in'}).click();
- await page.getByLabel(/New password/).fill('Serengeti-7714!');
+ await page.getByLabel(/New password/).fill(NEW_UI_PASSWORD);
  await page.getByRole('button',{name:'Set new password'}).click();
  await page.waitForURL('**/index.html');
  await ctx.close();
@@ -517,5 +518,88 @@ test('the profile template is added below what is already written, and the check
  assert.match(v,/Founder: \[name, age, gender if relevant, citizenship\]/);
  assert.match(v,/Looking for: \[/);
  assert.ok(await page.locator('#profile').evaluate(el=>el.getBoundingClientRect().top<innerHeight),'profile card is in view');
+ assert.deepStrictEqual(errors,[]);await ctx.close();
+});
+
+// ---- Odessa Lab's page, the plan banner, the legal pages ----
+const {PLATFORM}=require('./helpers');
+async function adminCookies(){
+ const c=await browser.newContext();assert.ok((await c.request.post(base+'api/login',{data:PLATFORM})).ok());
+ const state=await c.storageState();await c.close();return state;
+}
+
+test('Odessa Lab: make a workspace, record a payment, switch it off, on desktop and phone',async()=>{
+ const cookies=await adminCookies();
+ for(const size of ['desktop','phone']){
+  const {page,errors,ctx}=await open('index.html',size,{cookies});
+  assert.match(page.url(),/platform\.html$/,'an admin lands on Workspaces');
+  await page.getByRole('heading',{name:'Workspaces'}).waitFor();
+  assert.strictEqual(await page.locator('#bell').isVisible(),false,'no reminders bell on this page');
+  if(size==='desktop'){
+   await page.getByRole('button',{name:'New workspace'}).click();
+   const dlg=page.locator('.modal.show');await dlg.waitFor();
+   await dlg.getByRole('button',{name:'Create'}).click();
+   assert.match(await dlg.innerText(),/Fill in the name/);
+   await dlg.getByLabel('Workspace name').fill('Sample: Browser Co');await dlg.getByLabel('Owner name').fill('Sample Browser');await dlg.getByLabel('Owner email').fill('browser@example.com');
+   await dlg.getByRole('button',{name:'Create'}).click();
+   const shown=page.locator('.modal.show',{hasText:'Workspace created'});await shown.waitFor();
+   assert.match(await shown.locator('#w-pass').inputValue(),/^[A-Za-z2-9]{14}$/);
+   await shown.getByRole('button',{name:'Done'}).click();await shown.waitFor({state:'hidden'});
+   const row=page.locator('tr',{hasText:'Sample: Browser Co'});
+   assert.match(await row.innerText(),/Trial[\s\S]*browser@example\.com|browser@example\.com[\s\S]*Trial/);
+   // payment
+   await row.getByRole('button',{name:'Payment'}).click();
+   const pay=page.locator('.modal.show');await pay.waitFor();
+   await pay.getByLabel('Amount (TZS)').fill('50000');await pay.getByLabel('Method').fill('M-Pesa');await pay.getByLabel('Receipt or reference').fill('SAMPLEUI001');
+   await pay.getByLabel('Paid until').fill(new Date(Date.now()+30*864e5).toISOString().slice(0,10));
+   await pay.getByRole('button',{name:'Record payment'}).click();await toast(page,'Payment recorded');
+   assert.match(await page.locator('tr',{hasText:'Sample: Browser Co'}).innerText(),/Active[\s\S]*paid until/);
+   assert.strictEqual(await page.locator('tr',{hasText:'Sample: Browser Co'}).getByRole('button',{name:'Extend trial'}).count(),0);
+   // switch off
+   await page.locator('tr',{hasText:'Sample: Browser Co'}).getByRole('button',{name:'Switch off'}).click();
+   await page.locator('.modal.show').getByRole('button',{name:'Switch off'}).click();await toast(page,'switched off');
+   assert.match(await page.locator('tr',{hasText:'Sample: Browser Co'}).innerText(),/Switched off/);
+   await page.locator('tr',{hasText:'Sample: Browser Co'}).getByRole('button',{name:'Switch on'}).click();await toast(page,'switched on');
+  }
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),size+': sideways scroll');
+  assert.deepStrictEqual(errors,[]);await ctx.close();
+ }
+});
+
+test('the plan banner: silent when all is well, then trial, grace, read-only',async()=>{
+ const banner=async()=>{const {page,errors,ctx}=await open('index.html');const t=await page.locator('#page .alert').allInnerTexts();assert.deepStrictEqual(errors.filter(e=>!/403/.test(e)),[]);await ctx.close();return t.join(' ')};
+ try{
+  assert.strictEqual(await banner(),'','no end date, no banner');
+  await sql("UPDATE organizations SET trial_ends_at=now()+interval '20 days' WHERE id=1");
+  assert.strictEqual(await banner(),'','a long trial is not nagged about');
+  await sql("UPDATE organizations SET trial_ends_at=now()+interval '3 days' WHERE id=1");
+  assert.match(await banner(),/Free trial: 3 days left/);
+  await sql("UPDATE organizations SET trial_ends_at=now()-interval '2 days' WHERE id=1");
+  assert.match(await banner(),/plan ended[\s\S]*read-only/);
+  await sql("UPDATE organizations SET trial_ends_at=now()-interval '9 days' WHERE id=1");
+  assert.match(await banner(),/read-only[\s\S]*Nothing is deleted/);
+  // in read-only a change shows the reason instead of failing silently
+  const {page,ctx}=await open('index.html');
+  await page.getByRole('button',{name:/New opportunity/}).first().click();
+  const dlg=page.locator('.modal.show');await dlg.getByLabel('Name').fill('Sample: blocked');await dlg.getByLabel('Organisation').fill('Sample Org');
+  await dlg.getByRole('button',{name:'Add'}).click();
+  await page.locator('[data-err]').filter({hasText:/read-only until payment/}).waitFor();
+  await ctx.close();
+ }finally{await sql('UPDATE organizations SET trial_ends_at=NULL,paid_until=NULL WHERE id=1')}
+});
+
+test('the privacy and terms pages are open, say they are drafts, and link from sign-in',async()=>{
+ const ctx=await browser.newContext({viewport:SIZES.desktop});await ctx.route(/fonts\.(googleapis|gstatic)\.com/,r=>r.fulfill({contentType:'text/css',body:''}));
+ const page=await ctx.newPage();const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>m.type()==='error'&&!/401/.test(m.text())&&errors.push(m.text())); // the sign-in page asks who is signed in and is told no
+ await page.goto(base+'login.html');await page.getByRole('link',{name:'Privacy'}).click();
+ await page.getByRole('heading',{name:'Privacy'}).waitFor();
+ assert.match(await page.locator('#draft').innerText(),/lawyer has not reviewed/);
+ const text=await page.locator('main').innerText();
+ for(const name of ['Apify','Anthropic','Google'])assert.ok(text.includes(name),name+' is named');
+ await page.getByRole('link',{name:'Terms'}).click();
+ await page.getByRole('heading',{name:'Terms of use'}).waitFor();
+ assert.match(await page.locator('main').innerText(),/never submits an application/);
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  assert.deepStrictEqual(errors,[]);await ctx.close();
 });

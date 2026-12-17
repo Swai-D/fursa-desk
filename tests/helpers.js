@@ -2,6 +2,7 @@
 const {spawn}=require('node:child_process'),path=require('node:path'),{Client}=require('pg');
 const DB=process.env.TEST_DATABASE_URL;
 const OWNER={email:'owner@example.com',password:'Kilimanjaro-4821!'};
+const PLATFORM={email:'platform@example.com',password:'Pw-'+require('node:crypto').randomBytes(9).toString('base64url')+'-aA1!'};
 
 async function sql(text,params){
  const c=new Client({connectionString:DB});await c.connect();
@@ -12,7 +13,7 @@ async function startServer(){
  if(!DB)throw new Error('Set TEST_DATABASE_URL to an empty PostgreSQL database. The tests delete everything in it.');
  await sql('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
  const child=spawn(process.execPath,['server.js'],{cwd:path.join(__dirname,'..'),stdio:['ignore','pipe','pipe'],
-  env:{...process.env,DATABASE_URL:DB,JWT_SECRET:'test-secret-that-is-long-enough-000000',ADMIN_NAME:'Davy',ADMIN_EMAIL:OWNER.email,ADMIN_PASSWORD:OWNER.password,NODE_ENV:'test',PORT:'0'}});
+  env:{...process.env,DATABASE_URL:DB,JWT_SECRET:'test-secret-that-is-long-enough-000000',ADMIN_NAME:'Davy',ADMIN_EMAIL:OWNER.email,ADMIN_PASSWORD:OWNER.password,PLATFORM_ADMIN_EMAIL:PLATFORM.email,PLATFORM_ADMIN_PASSWORD:PLATFORM.password,NODE_ENV:'test',PORT:'0'}});
  let log='';
  const port=await new Promise((resolve,reject)=>{
   const read=d=>{log+=d;const m=log.match(/running on port (\d+)/);if(m)resolve(m[1])};
@@ -34,7 +35,7 @@ function client(base){
   const text=await res.text();let data=text;try{data=JSON.parse(text)}catch{}
   return {status:res.status,data,headers:res.headers};
  };
- return {call,get:u=>call('GET',u),post:(u,b,h)=>call('POST',u,b,h),patch:(u,b)=>call('PATCH',u,b),del:u=>call('DELETE',u),
+ return {cookie:()=>cookie,call,get:u=>call('GET',u),post:(u,b,h)=>call('POST',u,b,h),patch:(u,b)=>call('PATCH',u,b),del:u=>call('DELETE',u),
   signIn:(email,password)=>call('POST','api/login',{email,password})};
 }
-module.exports={startServer,client,sql,OWNER};
+module.exports={startServer,client,sql,OWNER,PLATFORM};

@@ -5,7 +5,7 @@ const env=process.env;
 for(const name of ['DATABASE_URL','JWT_SECRET'])if(!env[name]){console.error(`Set ${name} in the environment (see .env.example).`);process.exit(1)}
 if(env.JWT_SECRET.length<32){console.error('JWT_SECRET must be at least 32 characters.');process.exit(1)}
 
-const {q,one,pool,migrate}=require('./db'),SEC=require('./security'),auth=require('./auth'),{wrap}=require('./http');
+const {q,one,tx,pool,migrate}=require('./db'),SEC=require('./security'),auth=require('./auth'),{wrap}=require('./http');
 
 const app=express();
 app.set('trust proxy',1);        // Railway runs the app behind one proxy
@@ -29,13 +29,16 @@ require('./routes/admin')(app);
 require('./routes/ingest')(app);
 require('./routes/drafts')(app);
 require('./routes/onboarding')(app);
+require('./routes/platform')(app);
 app.use('/api',(req,res)=>res.status(404).json({error:'No such API address'}));
 
 // ---- pages and static files
 // HTML is never cached and its CSS/JS links carry the build id, so a deploy can never pair new pages with old files.
 const PUB=path.join(__dirname,'public'),VER=String(env.RAILWAY_GIT_COMMIT_SHA||Date.now().toString(36)).slice(0,12);
 const stamp=html=>html.replace(/((?:href|src)=")(assets\/[^"?]+\.(?:css|js))(")/g,`$1$2?v=${VER}$3`);
-const OPEN_PAGES=['login','lock'];
+const OPEN_PAGES=['login','lock','privacy','terms'];
+// the draft legal pages say so until a lawyer has read them
+app.get('/legal-status',(req,res)=>res.json({reviewed:env.LEGAL_REVIEWED==='true'}));
 app.get('/version',(req,res)=>res.json({version:VER}));
 app.get(/^\/(?:([\w-]+)\.html)?$/,cookieParser(),wrap(async(req,res,next)=>{
  const name=req.params[0]||'index',file=path.join(PUB,name+'.html');
@@ -43,6 +46,9 @@ app.get(/^\/(?:([\w-]+)\.html)?$/,cookieParser(),wrap(async(req,res,next)=>{
  if(!OPEN_PAGES.includes(name)){
   const user=await auth.currentUser(req);
   if(!user||user.must_change_password)return res.redirect(302,'login.html');
+  // platform admins have one page; nobody else has it
+  if(user.is_platform_admin&&name!=='platform')return res.redirect(302,'platform.html');
+  if(!user.is_platform_admin&&name==='platform')return res.redirect(302,'index.html');
  }
  res.set({'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}).send(stamp(fs.readFileSync(file,'utf8')));
 }));
@@ -72,12 +78,29 @@ async function firstOwner(){
  if(!email||!password)throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD for the first sign-in.');
  const problem=SEC.passwordProblem(password,email);
  if(problem)throw new Error('ADMIN_PASSWORD: '+problem);
- const {id:org}=await one('SELECT id FROM organizations ORDER BY id LIMIT 1'); // the first workspace, made by the migration
+ const {id:org}=await one('SELECT id FROM organizations WHERE NOT is_platform ORDER BY id LIMIT 1'); // the first workspace, made by the migration
  await q("INSERT INTO users(organization_id,name,email,role,password_hash) VALUES($1,$2,$3,'owner',$4)",[org,env.ADMIN_NAME||'Owner',email,await bcrypt.hash(password,12)]);
+}
+// The Odessa Lab platform workspace and its first admin, made from the environment while no platform workspace exists.
+// Without these two variables the platform pages simply do not exist yet.
+async function platformAdmin(){
+ if(await one('SELECT 1 FROM organizations WHERE is_platform'))return;
+ const email=String(env.PLATFORM_ADMIN_EMAIL||'').trim().toLowerCase(),password=env.PLATFORM_ADMIN_PASSWORD;
+ if(!email||!password){console.warn('PLATFORM_ADMIN_EMAIL and PLATFORM_ADMIN_PASSWORD are not set: no platform admin was created.');return}
+ const problem=SEC.passwordProblem(password,email);
+ if(problem)throw new Error('PLATFORM_ADMIN_PASSWORD: '+problem);
+ const hash=await bcrypt.hash(password,12);
+ const taken=await one('SELECT 1 /* global: sign-in emails are unique across all workspaces */ FROM users WHERE lower(email)=$1',[email]);
+ if(taken)throw new Error('PLATFORM_ADMIN_EMAIL is already used by a customer account. Use another email.');
+ await tx(async run=>{
+  const [g]=await run("INSERT INTO organizations(name,is_platform) VALUES('Odessa Lab platform',TRUE) RETURNING id");
+  await run("INSERT INTO users(organization_id,name,email,role,password_hash,is_platform_admin) VALUES($1,$2,$3,'owner',$4,TRUE)",[g.id,env.PLATFORM_ADMIN_NAME||'Platform admin',email,hash]);
+ });
 }
 async function start(){
  await migrate();
  await firstOwner();
+ await platformAdmin();
  const server=app.listen(env.PORT||3000,()=>console.log('Fursa Desk running on port '+server.address().port));
  const runner=require('./ingest/run');runner.schedule();
  process.on('SIGTERM',async()=>{
