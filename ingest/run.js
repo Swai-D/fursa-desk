@@ -1,7 +1,7 @@
 // One collection run: fetch new posts, drop repeats, let the AI read them, fill the Inbox.
 const crypto=require('crypto');
 const {pool,q,one,tx}=require('../db'),settings=require('../settings'),{addToInbox}=require('../inbox'),budget=require('../budget'),{today,spentToday}=budget;
-const source=require('./apify'),claude=require('./analyse'),llm=require('./llm');
+const source=require('./apify'),claude=require('./analyse'),llm=require('./llm'),{accessState,works}=require('../workspace');
 const LOCK=3,MAX_ATTEMPTS=3,PER_RUN=100,GIVE_UP_AFTER=2;
 // What is missing before a run can start, or null.
 const problem=s=>!source.ready()?'Set APIFY_TOKEN on the server first'
@@ -184,7 +184,10 @@ async function tickOne(org){
  if(started.done)await started.done; // the next workspace waits for this run to finish
 }
 async function tick(){
- for(const {id} of await q("SELECT id FROM organizations WHERE status='active' ORDER BY id")){
+ // only workspaces that may work: not the platform one, not read-only, locked or switched off
+ for(const g of await q('SELECT id,status,trial_ends_at,paid_until FROM organizations WHERE NOT is_platform ORDER BY id')){
+  if(!works(accessState(g).state))continue;
+  const id=g.id;
   try{await tickOne(id)}catch(e){console.error(`Scheduler (workspace ${id}):`,e.message)}
  }
 }

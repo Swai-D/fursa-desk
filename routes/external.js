@@ -4,7 +4,7 @@ const crypto=require('crypto');
 const express=require('express'),rateLimit=require('express-rate-limit'),{z}=require('zod');
 const {McpServer}=require('@modelcontextprotocol/sdk/server/mcp.js');
 const {StreamableHTTPServerTransport}=require('@modelcontextprotocol/sdk/server/streamableHttp.js');
-const {one}=require('../db'),{fail,wrap,text,date,webUrl}=require('../http'),{addToInbox}=require('../inbox'),{checked}=require('../ingest/analyse');
+const {one}=require('../db'),{accessState,works}=require('../workspace'),{fail,wrap,text,date,webUrl}=require('../http'),{addToInbox}=require('../inbox'),{checked}=require('../ingest/analyse');
 
 const enabled=()=>String(process.env.INGEST_API_TOKEN||'').length>=32;
 const digest=s=>crypto.createHash('sha256').update(s).digest();
@@ -14,8 +14,8 @@ const withKey=wrap(async(req,res,next)=>{
  if(!enabled())return res.status(404).json({error:'This address is switched off. Set INGEST_API_TOKEN to use it.'});
  const given=String(req.get('authorization')||'').replace(/^Bearer /i,'');
  if(!crypto.timingSafeEqual(digest(given),digest(process.env.INGEST_API_TOKEN)))return res.status(401).json({error:'Wrong or missing key'});
- const org=await one("SELECT id FROM organizations WHERE id=$1 AND status='active'",[Number(process.env.INGEST_API_ORG_ID||1)]);
- if(!org)return res.status(404).json({error:'The workspace named by INGEST_API_ORG_ID does not exist or is switched off.'});
+ const org=await one("SELECT id,status,trial_ends_at,paid_until FROM organizations WHERE id=$1 AND NOT is_platform",[Number(process.env.INGEST_API_ORG_ID||1)]);
+ if(!org||!works(accessState(org).state))return res.status(404).json({error:'The workspace named by INGEST_API_ORG_ID does not exist, is switched off or is not on an active plan.'});
  req.org=org.id;next();
 });
 

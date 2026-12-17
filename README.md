@@ -139,7 +139,32 @@ Each customer is a **workspace**. Everything (people, sources, posts, opportunit
 - A workspace that is switched off ends its sessions and cannot sign in. Nothing is deleted.
 - An email address belongs to one person in one workspace.
 - Daily AI limit, runs per day and spending are counted per workspace. Collection runs go through the workspaces one after another.
-- There is no page yet to create a workspace. That is the next phase (see `docs/multi-tenant-design.md`).
+- Odessa Lab creates workspaces on the **Workspaces** page (below). There is no self-signup, because every collection and draft costs real money.
+
+### Plans and what people can do
+A workspace has a trial end date or a paid-until date. A payment replaces the trial date. The state follows the dates:
+
+| State | When | What works |
+|---|---|---|
+| Active / Trial | before the end date | everything. A banner appears in the last 7 days |
+| Grace | up to 7 days after | everything, with a warning |
+| Read-only | the next 7 days | read, search, print, download. Nothing changes, no collection, no drafts |
+| Locked | after that | nobody can sign in. **Nothing is deleted** |
+| Switched off | by Odessa Lab | same as locked. Sessions are deleted at once |
+
+The first workspace has no end date, so it is never limited this way. Collection runs and the intake key skip workspaces that are read-only, locked or switched off.
+
+### The Workspaces page (Odessa Lab only)
+Set `PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD` before the first start after this update. They create the platform workspace and its admin once. That admin sees only the Workspaces page:
+- **New workspace:** name, owner and email. The app makes a temporary password and shows it once. The owner must change it at first sign-in. A new workspace starts with a 30 day trial and an **empty profile** (it never inherits Odessa Lab's).
+- **Payment:** amount, method (M-Pesa, Selcom, bank), receipt, paid-until date. The same receipt cannot be recorded twice.
+- **Extend trial**, **Switch off**, **Switch on**.
+- It shows counts and dates for each workspace: people, number of opportunities, last active. **It never shows titles, files, notes, profiles or drafts.** There is no "sign in as the customer".
+- Every action is written to the customer's own audit log ("Odessa Lab") and to the platform log.
+- The database makes sure a platform admin can only exist in the platform workspace, and a customer workspace can never hold one.
+
+### Privacy and terms
+`privacy.html` and `terms.html` are open to everyone and linked from sign-in. They are **drafts** and show a notice until `LEGAL_REVIEWED=true`. Have a Tanzanian lawyer read them and fill the `[...]` gaps first. Set `SUPPORT_CONTACT` to what customers should see in the plan warnings.
 
 **Before you deploy:** the database must be PostgreSQL 15 or newer. Make a backup first (Railway, Postgres, Backups) and keep a copy. If you roll back the app after the migration, the old version will not work, so restore the backup too.
 
@@ -156,6 +181,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Area | Routes |
 |---|---|
 | Sign-in | `POST /api/login`, `/api/logout`, `GET /api/me`, `POST /api/me/password`, `/api/session/lock`, `/api/session/activity` |
+| Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `GET/POST .../:id/payments` (platform admins only) |
 | Getting started | `GET /api/onboarding` (the six steps, read from real data), `POST /api/me/guide` (`welcomeSeen`, `hidden`; each person's own) |
 | Opportunities | `GET, POST /api/opportunities`, `GET, PATCH, DELETE /api/opportunities/:id` |
 | Checklist and notes | `POST /api/opportunities/:id/checklist` or `/notes`, `PATCH, DELETE /api/checklist/:id` or `/api/notes/:id` |

@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert'),fs=require('node:fs'),path=require('node:path');
-const {startServer,client,sql,OWNER}=require('./helpers');
+const {startServer,client,sql,OWNER,PLATFORM}=require('./helpers');
 let server,owner,member,viewer,oppId;
 const MEMBER={name:'Member',email:'member@example.com',role:'member',password:'Temporary-9917!'};
 const VIEWER={name:'Viewer',email:'viewer@example.com',role:'viewer',password:'Temporary-3358!'};
@@ -224,8 +224,9 @@ test('headers protect the pages, and every file a page asks for is served',async
  assert.match(home.headers.get('content-security-policy'),/frame-ancestors 'none'/);
  assert.strictEqual(home.headers.get('x-content-type-options'),'nosniff');
  const pages=fs.readdirSync(path.join(__dirname,'..','public')).filter(f=>f.endsWith('.html'));
+ const admin=client(server.base);await admin.signIn(PLATFORM.email,PLATFORM.password); // the Workspaces page is only for them
  for(const page of pages){
-  const html=(await owner.get(page)).data,refs=[...html.matchAll(/(?:href|src)="(assets\/[^"]+)"/g)].map(m=>m[1]);
+  const html=(await (page==='platform.html'?admin:owner).get(page)).data,refs=[...html.matchAll(/(?:href|src)="(assets\/[^"]+)"/g)].map(m=>m[1]);
   assert.ok(refs.length,page);
   for(const ref of refs){
    assert.strictEqual((await owner.get(ref)).status,200,`${page} → ${ref}`);

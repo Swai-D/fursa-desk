@@ -1,6 +1,6 @@
 // Sign in, sessions that lock after 15 idle minutes, and the permission check.
 const crypto=require('crypto'),bcrypt=require('bcryptjs'),jwt=require('jsonwebtoken'),{ipKeyGenerator}=require('express-rate-limit');
-const {q,one,tx}=require('./db'),{fail,wrap}=require('./http'),{can}=require('./permissions'),SEC=require('./security'),audit=require('./audit');
+const {accessState}=require('./workspace'),{q,one,tx}=require('./db'),{fail,wrap}=require('./http'),{can}=require('./permissions'),SEC=require('./security'),audit=require('./audit');
 // secure cookies and HSTS unless this is clearly a local or test run
 const PROD=!['development','test'].includes(process.env.NODE_ENV);
 const SECRET=process.env.JWT_SECRET;
@@ -24,19 +24,31 @@ setInterval(()=>{for(const [k,t] of tries)if(Date.now()-t.at>WINDOW)tries.delete
 // so deactivating someone or changing a role works at once.
 async function currentUser(req){
  let token;try{token=jwt.verify(req.cookies[COOKIE],SECRET,{algorithms:['HS256']})}catch{return null}
- // the workspace is checked every time too: a switched-off workspace ends every session in it at once
- const u=await one('/* global: the session names the person; their workspace is read here, once, for the whole request */ SELECT u.id,u.organization_id,u.name,u.email,u.role,u.must_change_password,u.seen_welcome,s.id AS session_id,s.last_activity FROM users u JOIN auth_sessions s ON s.user_id=u.id JOIN organizations g ON g.id=u.organization_id AND g.status=\'active\' WHERE u.id=$1 AND s.id=$2 AND u.active',[token.id,token.jti]);
+ // the workspace is checked every time too: a switched-off or locked workspace ends every session in it at once
+ const u=await one('/* global: the session names the person; their workspace is read here, once, for the whole request */ SELECT u.id,u.organization_id,u.name,u.email,u.role,u.must_change_password,u.seen_welcome,u.is_platform_admin,s.id AS session_id,s.last_activity,g.name AS workspace_name,g.status AS workspace_status,g.is_platform,g.trial_ends_at,g.paid_until FROM users u JOIN auth_sessions s ON s.user_id=u.id JOIN organizations g ON g.id=u.organization_id WHERE u.id=$1 AND s.id=$2 AND u.active',[token.id,token.jti]);
  if(!u)return null;
+ u.access=accessState({status:u.workspace_status,trial_ends_at:u.trial_ends_at,paid_until:u.paid_until});
+ if(['off','locked'].includes(u.access.state))return null;
  if(Date.now()-new Date(u.last_activity).getTime()>=IDLE_MS){await q('DELETE FROM auth_sessions WHERE id=$1',[u.session_id]);return null}
  return u;
 }
-const publicUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role,mustChangePassword:u.must_change_password,seenWelcome:u.seen_welcome});
+const publicUser=u=>({id:u.id,name:u.name,email:u.email,role:u.role,mustChangePassword:u.must_change_password,seenWelcome:u.seen_welcome,platformAdmin:!!u.is_platform_admin,
+ workspace:u.access?{name:u.workspace_name,...u.access,contact:process.env.SUPPORT_CONTACT||''}:undefined});
 
+// Even in a read-only workspace people can leave, lock the screen and change their own password.
+const READ_ONLY_OK=['/api/logout','/api/session/lock','/api/session/activity','/api/me/password','/api/me/guide'];
 const signedIn=wrap(async(req,res,next)=>{
  const u=await currentUser(req);
  if(!u)return res.status(401).json({error:'Please sign in',code:'SESSION_EXPIRED'});
+ const url=req.originalUrl.split('?')[0];
+ // Odessa Lab admins run the platform. They never see or touch customer data, so they get no other API.
+ if(u.is_platform&&!(url.startsWith('/api/platform')||url==='/api/me'||READ_ONLY_OK.includes(url)))return res.status(403).json({error:'Platform admins use the Workspaces page only'});
+ if(u.access.state==='readonly'&&!['GET','HEAD'].includes(req.method)&&!READ_ONLY_OK.includes(url))
+  return res.status(403).json({error:`This workspace is read-only until payment is confirmed. You can still read and download.${process.env.SUPPORT_CONTACT?' Contact: '+process.env.SUPPORT_CONTACT:' Contact Odessa Lab.'}`,code:'READ_ONLY'});
  req.user=u;req.org=u.organization_id;next(); // the workspace comes from the session, never from the request
 });
+// Only for /api/platform: a platform admin in the platform workspace.
+const platformOnly=(req,res,next)=>req.user.is_platform_admin&&req.user.is_platform?next():res.status(403).json({error:'Only Odessa Lab platform admins can do this'});
 const allow=perm=>(req,res,next)=>can(req.user,perm)?next():res.status(403).json({error:'Your role does not allow this'});
 
 function routes(app){
@@ -50,11 +62,16 @@ function routes(app){
   // counted before any waiting, so parallel requests cannot slip past the limit
   byIp.n++;byAccount.n++;
   const [u,good]=await inTurn(async()=>{
-   const found=await one('/* global: sign-in finds the person by email, which is unique in the whole system */ SELECT u.* FROM users u JOIN organizations g ON g.id=u.organization_id AND g.status=\'active\' WHERE lower(u.email)=$1 AND u.active',[email]);
+   const found=await one('/* global: sign-in finds the person by email, which is unique in the whole system */ SELECT u.*,g.status AS workspace_status,g.trial_ends_at,g.paid_until FROM users u JOIN organizations g ON g.id=u.organization_id WHERE lower(u.email)=$1 AND u.active',[email]);
    // same work whether or not the account exists, so timing does not reveal which emails are registered
    return [found,await bcrypt.compare(String(req.body.password||''),found?found.password_hash:DUMMY)];
   });
   if(!u||!good)fail(401,'Wrong email or password');
+  // said only after the password is right, so nobody can learn which workspaces exist
+  const {state}=accessState({status:u.workspace_status,trial_ends_at:u.trial_ends_at,paid_until:u.paid_until});
+  const contact=process.env.SUPPORT_CONTACT?' Contact: '+process.env.SUPPORT_CONTACT:' Contact Odessa Lab.';
+  if(state==='off')fail(403,'This workspace is switched off.'+contact);
+  if(state==='locked')fail(403,'This workspace is locked because its plan ended. Nothing was deleted.'+contact);
   // this attempt is given back, but earlier failures from this address still count
   byIp.n--;tries.delete('account:'+email);
   await q("DELETE FROM auth_sessions WHERE last_activity<now()-interval '1 day'");
@@ -93,4 +110,4 @@ function sessionRoutes(app){
  // With a temporary password, nothing else works until it is replaced.
  app.use('/api',(req,res,next)=>req.user.must_change_password?res.status(403).json({error:'Set a new password first',code:'PASSWORD_CHANGE_REQUIRED'}):next());
 }
-module.exports={routes,sessionRoutes,signedIn,allow,currentUser};
+module.exports={routes,sessionRoutes,signedIn,allow,platformOnly,currentUser};

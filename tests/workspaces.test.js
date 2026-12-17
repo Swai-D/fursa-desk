@@ -113,7 +113,10 @@ test('the database itself refuses rows that point into another workspace',async(
 test('switching a workspace off ends its sessions and blocks sign-in, and leaves the others alone',async()=>{
  await sql("UPDATE organizations SET status='suspended' WHERE id=$1",[bOrg]);
  assert.strictEqual((await b.get('api/opportunities')).status,401);
- assert.strictEqual((await client(server.base).signIn('b-owner@example.com',PASSWORD)).status,401);
+ const off=await client(server.base).signIn('b-owner@example.com',PASSWORD);
+ assert.strictEqual(off.status,403);assert.match(off.data.error,/switched off/);
+ // a wrong password still says nothing about the workspace
+ assert.strictEqual((await client(server.base).signIn('b-owner@example.com','Wrong-password-1!')).status,401);
  assert.strictEqual((await a.get('api/opportunities')).status,200);
  await sql("UPDATE organizations SET status='active' WHERE id=$1",[bOrg]);
  assert.strictEqual((await client(server.base).signIn('b-owner@example.com',PASSWORD)).status,200,'back on');
