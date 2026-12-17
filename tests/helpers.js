@@ -2,7 +2,7 @@
 const {spawn}=require('node:child_process'),path=require('node:path'),{Client}=require('pg');
 const DB=process.env.TEST_DATABASE_URL;
 const OWNER={email:'owner@example.com',password:'Kilimanjaro-4821!'};
-const PLATFORM={email:'platform@example.com',password:'Serengeti-7392!'};
+const PLATFORM={email:'platform@example.com',password:'Pw-'+require('node:crypto').randomBytes(9).toString('base64url')+'-aA1!'};
 
 async function sql(text,params){
  const c=new Client({connectionString:DB});await c.connect();

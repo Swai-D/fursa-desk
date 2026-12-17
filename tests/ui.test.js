@@ -2,6 +2,7 @@
 const test=require('node:test'),assert=require('node:assert');
 const {chromium}=require('playwright');
 const {startServer,client,sql,OWNER}=require('./helpers');
+const NEW_UI_PASSWORD='Pw-'+require('node:crypto').randomBytes(9).toString('base64url')+'-cC3!';
 
 const PAGES=['index.html','inbox.html','pipeline.html','opportunity.html?id=2','calendar.html','docs.html','search.html?q=sample','settings.html'];
 const SIZES={desktop:{width:1366,height:800},phone:{width:390,height:844}};
@@ -394,7 +395,7 @@ test('a temporary password must be replaced before anything opens',async()=>{
  const {page,ctx}=await open('login.html','desktop',{cookies:signedOut});
  await page.getByLabel('Email').fill(person.email);await page.getByLabel('Password',{exact:true}).fill(person.password);
  await page.getByRole('button',{name:'Sign in'}).click();
- await page.getByLabel(/New password/).fill('Serengeti-7714!');
+ await page.getByLabel(/New password/).fill(NEW_UI_PASSWORD);
  await page.getByRole('button',{name:'Set new password'}).click();
  await page.waitForURL('**/index.html');
  await ctx.close();

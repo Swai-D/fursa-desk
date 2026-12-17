@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert');
 const {startServer,client,sql,OWNER,PLATFORM}=require('./helpers');
 const {accessState,works}=require('../workspace');
 
-const DAY=864e5,NEW_PASSWORD='Bagamoyo-5530-ok!';
+const DAY=864e5,NEW_PASSWORD='Pw-'+require('node:crypto').randomBytes(9).toString('base64url')+'-bB2!';
 let server,admin,customer,workspaceId,owner;
 
 test.before(async()=>{
