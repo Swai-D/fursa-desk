@@ -3,11 +3,13 @@
 const {q,one,tx}=require('./db');
 // days are counted in the founder's time zone
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Dar_es_Salaam'}).format(new Date());
-const SPENT="SELECT coalesce(sum(cost_usd),0) AS usd FROM ai_usage WHERE organization_id=$2 AND (created_at AT TIME ZONE 'Africa/Dar_es_Salaam')::date=$1";
+// ranges on created_at, so the index is used
+const TZ="'Africa/Dar_es_Salaam'",DAY="created_at>=($1::date)::timestamp AT TIME ZONE "+TZ+" AND created_at<(($1::date)+1)::timestamp AT TIME ZONE "+TZ;
+const SPENT=`SELECT coalesce(sum(cost_usd),0) AS usd FROM ai_usage WHERE organization_id=$2 AND ${DAY}`;
 const spentToday=async org=>+(await one(SPENT,[today(),org])).usd;
-const MONTH="date_trunc('month',created_at AT TIME ZONE 'Africa/Dar_es_Salaam')=date_trunc('month',now() AT TIME ZONE 'Africa/Dar_es_Salaam')";
+const MONTH=`created_at>=date_trunc('month',now() AT TIME ZONE ${TZ}) AT TIME ZONE ${TZ} AND created_at<(date_trunc('month',now() AT TIME ZONE ${TZ})+interval '1 month') AT TIME ZONE ${TZ}`;
 const SPENT_MONTH=`SELECT coalesce(sum(cost_usd),0) AS usd FROM ai_usage WHERE organization_id=$1 AND ${MONTH}`;
-const SPENT_ALL="SELECT coalesce(sum(cost_usd),0) AS usd FROM ai_usage /* global: the total limit counts every workspace together */ WHERE (created_at AT TIME ZONE 'Africa/Dar_es_Salaam')::date=$1";
+const SPENT_ALL=`SELECT coalesce(sum(cost_usd),0) AS usd FROM ai_usage /* global: the total limit counts every workspace together */ WHERE ${DAY}`;
 const spentMonth=async org=>+(await one(SPENT_MONTH,[org])).usd;
 const spentAll=async()=>+(await one(SPENT_ALL,[today()])).usd;
 const usd=n=>'US$ '+(Math.round(n*100)/100).toFixed(2);
@@ -17,7 +19,9 @@ async function blocked(org,{estimate,cap,monthlyCap=Infinity},run=q){
  const first=async(sql,args)=>+(((await run(sql,args))[0]||{}).usd||0);
  if(await first(SPENT,[today(),org])+estimate>cap)return 'day';
  if(monthlyCap<Infinity&&await first(SPENT_MONTH,[org])+estimate>monthlyCap)return 'month';
- if(await first(SPENT_ALL,[today()])+estimate>require('./limits').ceiling())return 'all';
+ // the first workspace (no plan limits) is Odessa Lab's own and is not held back by customers using up the total
+ if(Object.keys((await run('SELECT limits FROM organizations WHERE id=$1',[org]))[0]?.limits||{}).length
+  &&await first(SPENT_ALL,[today()])+estimate>require('./limits').ceiling())return 'all';
  return null;
 }
 // the same, as a sentence for a person

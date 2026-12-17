@@ -47,7 +47,8 @@ module.exports=app=>{
   if(found.reduce((n,f)=>n+f.size,0)>MAX_BYTES)fail(400,'The ticked files are larger than 15 MB together. Tick fewer.');
   const key=req.org+':'+o.id,mine=[...writing].filter(k=>k.startsWith(req.org+':')).length;
   if(writing.has(key))fail(409,'A draft is already being written for this opportunity');
-  if(mine>=(plan.draftsAtOnce??2)||writing.size>=AT_ONCE)fail(409,'The AI is busy with other drafts. Try again in a minute.');
+  if(mine>=(plan.draftsAtOnce??2))fail(409,'Another draft of yours is still being written. Wait for it to finish.');
+  if(writing.size>=AT_ONCE)fail(409,'The AI is busy with other drafts. Try again in a minute.');
   writing.add(key);
   try{
    const made=await drafts.write({org:req.org,models:line,cap:s.dailyCapUsd,monthlyCap:s.monthlyCapUsd,profile:s.profile,opportunity:o,questions,instructions,

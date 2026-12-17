@@ -20,9 +20,14 @@ module.exports=app=>{
  app.post('/api/sources',allow('sources.manage'),wrap(async(req,res)=>{
   const value=source(req.body.kind,req.body.value);
   const most=(await limits.of(req.org)).maxSources;
-  if(most!==undefined&&+(await one('SELECT count(*) AS n FROM sources WHERE organization_id=$1',[req.org])).n>=most)fail(400,`Your plan allows ${most} sources. Remove one, or ask Odessa Lab for more.`);
-  const row=await logged('INSERT INTO sources(organization_id,kind,value) VALUES($3,$1,$2) ON CONFLICT DO NOTHING RETURNING id,kind,value,active',[req.body.kind,value,req.org],
-   (r,run)=>audit(req.user,'create','source',r.id,{kind:r.kind,value},run))||fail(409,'This source is already in the list');
+  // counted and added under one lock, so two requests at once cannot both pass the limit
+  const row=await tx(async run=>{
+   await run('SELECT pg_advisory_xact_lock(5,$1)',[req.org]);
+   if(most!==undefined&&+(await run('SELECT count(*) AS n FROM sources WHERE organization_id=$1',[req.org]))[0].n>=most)fail(400,`Your plan allows ${most} sources. Remove one, or ask Odessa Lab for more.`);
+   const [r]=await run('INSERT INTO sources(organization_id,kind,value) VALUES($3,$1,$2) ON CONFLICT DO NOTHING RETURNING id,kind,value,active',[req.body.kind,value,req.org]);
+   if(r)await audit(req.user,'create','source',r.id,{kind:r.kind,value},run);
+   return r;
+  })||fail(409,'This source is already in the list');
   res.status(201).json(row);
  }));
  app.patch('/api/sources/:id',allow('sources.manage'),wrap(async(req,res)=>{

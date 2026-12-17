@@ -2,7 +2,8 @@ const fs=require('fs'),path=require('path');
 const {Pool,types}=require('pg');
 types.setTypeParser(1082,v=>v);      // DATE stays "YYYY-MM-DD"; no time zone shifts
 types.setTypeParser(1700,v=>+v);     // NUMERIC as a number
-const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.PGSSL==='true'?{rejectUnauthorized:false}:false});
+// room for the runs allowed at once (ingest/run.js) plus the pages; a wait that is too long fails instead of freezing everything
+const pool=new Pool({connectionString:process.env.DATABASE_URL,max:20,connectionTimeoutMillis:20000,ssl:process.env.PGSSL==='true'?{rejectUnauthorized:false}:false});
 pool.on('error',e=>console.error('Database connection error:',e.message));
 const q=(text,params)=>pool.query(text,params).then(r=>r.rows);
 const one=async(text,params)=>(await q(text,params))[0];

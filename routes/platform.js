@@ -53,10 +53,10 @@ module.exports=app=>{
 
  // what a workspace may use. Only Odessa Lab sets this; owners can only go lower.
  app.post('/api/platform/workspaces/:id/limits',platformOnly,wrap(async(req,res)=>{
-  const oid=id(req.params.id),change=limits.clean(req.body);
+  const oid=id(req.params.id),{set,unset}=limits.clean(req.body),change={...set,...(unset.length?{removed:unset}:{})};
   const row=await tx(async run=>{
    await target(oid,run);
-   const [r]=await run("UPDATE organizations SET limits=limits||$2::jsonb WHERE id=$1 AND NOT is_platform RETURNING limits",[oid,JSON.stringify(change)]);
+   const [r]=await run("UPDATE organizations SET limits=(limits-$3::text[])||$2::jsonb WHERE id=$1 AND NOT is_platform RETURNING limits",[oid,JSON.stringify(set),unset]);
    await record(run,req,oid,'set_limits',change);
    return r;
   });

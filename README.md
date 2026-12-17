@@ -170,6 +170,8 @@ Odessa Lab sets what each workspace may use on the **Limits** button of the Work
 - **Day and month:** every paid AI call sets its worst price aside first. If the workspace's day or month is used up, the call is not made and the person is told which limit stopped it.
 - **Total:** `PLATFORM_DAILY_CAP_USD` (default 5) is the most all workspaces together may spend on AI in one day. The Workspaces page shows today's total against it, and each workspace's cost today and this month.
 - **Sources and drafts:** a workspace cannot add more sources than its limit, and writes only its own number of drafts at once (the whole app: 6).
+- **The first workspace** (Odessa Lab's own) has no plan limits and is not stopped by the total. An empty field in the Limits dialog removes that limit.
+- **Runs:** at most 4 collections run at the same time in the whole app. More wait for the next try.
 - **Check these numbers against real Apify and AI bills** before inviting many people. Apify's cost is limited by runs × sources × posts, but it is not measured in dollars.
 
 ### Privacy and terms

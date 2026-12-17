@@ -32,7 +32,17 @@ test('only Odessa Lab sets limits, and bad values are refused',async()=>{
  assert.strictEqual((await owner.post(url,{maxSources:50})).status,403,'the customer cannot raise their own');
  assert.strictEqual((await admin.post('api/platform/workspaces/99999/limits',{maxSources:3})).status,404);
  const r=await admin.post(url,{maxSources:3});assert.strictEqual(r.status,200);assert.strictEqual(r.data.limits.maxSources,3);assert.strictEqual(r.data.limits.dailyUsd,0.5,'other limits stay');
+ assert.strictEqual((await admin.post(url,{draftsAtOnce:null})).data.limits.draftsAtOnce,undefined,'an empty field removes that limit');
+ assert.strictEqual((await admin.post(url,{draftsAtOnce:1})).data.limits.draftsAtOnce,1);
  assert.ok(rows((await owner.get('api/audit')).data).some(a=>a.action==='platform.set_limits'),'the customer sees the change in their log');
+});
+
+test('two sources added at the same moment cannot pass the limit together',async()=>{
+ await sql("DELETE FROM sources WHERE organization_id=$1",[orgId]);
+ await sql("INSERT INTO sources(organization_id,kind,value) SELECT $1,'account','sample_fill_'||g FROM generate_series(1,2) g",[orgId]);
+ const both=await Promise.all(['sample_race_a','sample_race_b'].map(v=>owner.post('api/sources',{kind:'account',value:v})));
+ assert.deepStrictEqual(both.map(r=>r.status).sort(),[201,400]);
+ await sql("DELETE FROM sources WHERE organization_id=$1",[orgId]);
 });
 
 test('the source limit holds',async()=>{
@@ -57,19 +67,28 @@ test('the day, month and total limits each stop a paid call, and say which',asyn
  const ask=(org,estimate,o={})=>budget.blocked(org,{estimate,cap:10,monthlyCap:5,...o});
  assert.strictEqual(await ask(orgId,0.5),null);
  assert.strictEqual(await ask(orgId,0.5,{cap:0.4}),'day');
- // spent earlier this month, not today
- await sql("INSERT INTO ai_usage(organization_id,model,input_tokens,output_tokens,cost_usd,created_at) VALUES($1,'claude-haiku-5-5',0,0,4.8,date_trunc('month',now())+interval '1 minute')",[orgId]);
- const monthSpent=+(await sql("SELECT coalesce(sum(cost_usd),0) AS n FROM ai_usage WHERE organization_id=$1 AND date_trunc('month',created_at AT TIME ZONE 'Africa/Dar_es_Salaam')=date_trunc('month',now() AT TIME ZONE 'Africa/Dar_es_Salaam')",[orgId]))[0].n;
- if(monthSpent>=4.8){ // (the first minute of the month in Tanzania can fall outside the month in UTC; skip only then)
-  assert.strictEqual(await ask(orgId,0.5),'month');assert.match(budget.say('month',5),/month's AI limit of US\$ 5.00/);
-  assert.strictEqual(await ask(orgId,0.1),null,'what is left of the month still works');
- }
+ // 4.80 of 5.00 spent this month (the total limit is raised here so only the month can stop it)
+ process.env.PLATFORM_DAILY_CAP_USD='50';
+ await use(orgId,4.8);
+ assert.strictEqual(await ask(orgId,0.5),'month');assert.match(budget.say('month',5),/month's AI limit of US\$ 5.00/);
+ assert.strictEqual(await ask(orgId,0.1),null,'what is left of the month still works');
+ process.env.PLATFORM_DAILY_CAP_USD='2';
  await sql('DELETE FROM ai_usage');
  // another workspace uses most of the total, 2.00 a day
  await use(1,1.9);
  assert.strictEqual(await ask(orgId,0.2),'all');assert.match(budget.say('all'),/total AI limit/);
  assert.strictEqual(await ask(orgId,0.05),null);
+ assert.strictEqual(await ask(1,0.5),null,'the first workspace is not held back by the total');
  assert.deepStrictEqual([await budget.spentAll(),limits.ceiling()],[1.9,2]);
+});
+
+test('workspaces made before the limits existed get the plan, the first one stays free',async()=>{
+ const text=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','migrations','003_limits.sql'),'utf8');
+ await sql("UPDATE organizations SET limits='{}' WHERE id=$1",[orgId]);
+ await sql(text.slice(text.indexOf('UPDATE organizations'),text.indexOf(';',text.indexOf('UPDATE organizations'))+1));
+ assert.deepStrictEqual((await sql('SELECT limits FROM organizations WHERE id=$1',[orgId]))[0].limits,limits.PLAN);
+ assert.deepStrictEqual((await sql('SELECT limits FROM organizations WHERE id=1'))[0].limits,{});
+ await admin.post(`api/platform/workspaces/${orgId}/limits`,{maxSources:3});
 });
 
 test('a price is only set aside when every limit leaves room',async()=>{

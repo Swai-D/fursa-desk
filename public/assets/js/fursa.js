@@ -187,7 +187,7 @@ function platformWidgets(){
   dialog(`Limits for ${esc(w.name)}`,'<p class="small text-muted">What this workspace may use. Its owner can only go lower. Empty means no limit from you.</p>'
    +[['maxSources','Sources','1','50','1'],['runsPerDay','Runs per day','1','24','1'],['postsPerSource','Posts per source','1','50','1'],['dailyUsd','AI limit per day (US$)','0.05','100','0.01'],['monthlyUsd','AI limit per month (US$)','0.05','2000','0.01'],['draftsAtOnce','Drafts at once','1','5','1']]
     .map(([k,t,min,max,step])=>field(k,t,'number',`min="${min}" max="${max}" step="${step}"`,l[k]??'')).join(''),'Save limits',async d=>{
-   const body={};for(const k of ['maxSources','runsPerDay','postsPerSource','dailyUsd','monthlyUsd','draftsAtOnce']){const v=String(d.get(k)||'').trim();if(v!=='')body[k]=+v}
+   const body={};for(const k of ['maxSources','runsPerDay','postsPerSource','dailyUsd','monthlyUsd','draftsAtOnce']){const v=String(d.get(k)||'').trim();if(v!=='')body[k]=+v;else if(l[k]!==undefined)body[k]=null}
    await api('POST',`api/platform/workspaces/${w.id}/limits`,body);await refresh();toast('Limits saved');
   });
  });

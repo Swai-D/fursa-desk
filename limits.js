@@ -9,19 +9,21 @@ const LABEL={maxSources:'Sources',runsPerDay:'Runs per day',postsPerSource:'Post
 const ceiling=()=>{const v=Number(process.env.PLATFORM_DAILY_CAP_USD);return v>0?v:5};
 
 function clean(body){
- const out={};
+ const out={},unset=[];
  for(const [k,[min,max,whole]] of Object.entries(RANGE)){
   if(body[k]===undefined)continue;
   const v=body[k];
+  if(v===null){unset.push(k);continue} // empty field: no limit from Odessa Lab any more
   if(typeof v!=='number'||!(v>=min&&v<=max)||(whole&&!Number.isInteger(v)))fail(400,`${LABEL[k]} must be a ${whole?'whole ':''}number from ${min} to ${max}`);
   out[k]=v;
  }
- if(!Object.keys(out).length)fail(400,'Nothing to change');
- return out;
+ if(!Object.keys(out).length&&!unset.length)fail(400,'Nothing to change');
+ return {set:out,unset};
 }
 const of=async org=>(await one('SELECT limits FROM organizations WHERE id=$1',[org]))?.limits||{};
 // Settings an owner chose, held down to what the plan allows.
+const num=(x,fallback)=>typeof x==='number'&&Number.isFinite(x)?x:fallback; // a broken stored value never means "no limit"
 const clamp=(s,l)=>({...s,
- runsPerDay:Math.min(s.runsPerDay,l.runsPerDay??Infinity),postsPerSource:Math.min(s.postsPerSource,l.postsPerSource??Infinity),
- dailyCapUsd:Math.min(s.dailyCapUsd,l.dailyUsd??Infinity),monthlyCapUsd:l.monthlyUsd??Infinity});
+ runsPerDay:Math.min(num(s.runsPerDay,PLAN.runsPerDay),l.runsPerDay??Infinity),postsPerSource:Math.min(num(s.postsPerSource,PLAN.postsPerSource),l.postsPerSource??Infinity),
+ dailyCapUsd:Math.min(num(s.dailyCapUsd,PLAN.dailyUsd),l.dailyUsd??Infinity),monthlyCapUsd:l.monthlyUsd??Infinity});
 module.exports={PLAN,RANGE,LABEL,clean,of,clamp,ceiling};
