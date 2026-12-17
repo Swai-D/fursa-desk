@@ -1,7 +1,7 @@
 // One collection run: fetch new posts, drop repeats, let the AI read them, fill the Inbox.
 const crypto=require('crypto');
 const {pool,q,one,tx}=require('../db'),settings=require('../settings'),{addToInbox}=require('../inbox'),budget=require('../budget'),{today,spentToday}=budget;
-const source=require('./apify'),claude=require('./analyse'),llm=require('./llm'),{accessState,works}=require('../workspace');
+const source=require('./apify'),claude=require('./analyse'),llm=require('./llm'),{accessState,works}=require('../workspace'),limits=require('../limits');
 const LOCK=3,MAX_ATTEMPTS=3,PER_RUN=100,GIVE_UP_AFTER=2;
 // What is missing before a run can start, or null.
 const problem=s=>!source.ready()?'Set APIFY_TOKEN on the server first'
@@ -15,7 +15,7 @@ async function noRoom(org,s,models){
  if(!models.length)return null;
  const next=Math.min(...models.map(llm.nextCallCost));
  if(next>s.dailyCapUsd)return `The daily limit is too low to read even one post with this model. It needs at least US$ ${(Math.ceil(next*100)/100).toFixed(2)}.`;
- return await spentToday(org)+next>s.dailyCapUsd?'Daily cost limit reached. Waiting posts are read tomorrow.':null;
+ return budget.say(await budget.blocked(org,{estimate:next,cap:s.dailyCapUsd,monthlyCap:s.monthlyCapUsd}),s.monthlyCapUsd);
 }
 
 // Captions are often reused ("Applications are open, link in bio"), so the picture's file name counts too.
@@ -71,7 +71,7 @@ async function read(org,s,report,halted){
   for(const model of up()){
    if(down.has(model))continue;
    // the price is set aside first: a draft being written at the same time counts it too
-   const money=await budget.reserve({org,model,estimate:llm.nextCallCost(model),cap:s.dailyCapUsd,rawPostId:post.id});
+   const money=await budget.reserve({org,model,estimate:llm.nextCallCost(model),cap:s.dailyCapUsd,monthlyCap:s.monthlyCapUsd,rawPostId:post.id});
    if(!money)continue;
    const tries=budget.watch(),lost=()=>tries.lost*llm.nextCallCost(model);
    try{
@@ -99,7 +99,7 @@ async function read(org,s,report,halted){
   }
   if(!handled){
    if(!up().length)return; // every model is down, and that has been reported
-   report.problems.push('Daily cost limit reached. Waiting posts are read tomorrow.');return;
+   report.problems.push(await noRoom(org,s,up())||'Daily cost limit reached. Waiting posts are read tomorrow.');return;
   }
  }
 }
@@ -133,7 +133,17 @@ let stopping=false;
 const current=new Map(); // workspace id -> the run in progress
 // Starts a run for a workspace. Returns {done} (a promise), {busy} or {limit}.
 // onStart(run) is saved in the same transaction as the new run.
+// At most MAX_RUNS collections at the same time in the whole app. Each one keeps a database connection for its whole run.
+const MAX_RUNS=4;let active=0;
 async function start(org,onStart){
+ if(active>=MAX_RUNS)return {busy:true};
+ active++;
+ let r;
+ try{r=await startRun(org,onStart)}catch(e){active--;throw e}
+ if(r.done)r.done.finally(()=>{active--});else active--;
+ return r;
+}
+async function startRun(org,onStart){
  if(stopping)return {busy:true};
  const lock=await takeLock(org);
  if(!lock)return {busy:true};
@@ -152,7 +162,8 @@ async function start(org,onStart){
    // nothing is collected (and paid for) when nothing more can be read today
    if(full)report.problems.push(full);
    else{
-    await collect(org,s,await q('SELECT id,kind,value FROM sources WHERE organization_id=$1 AND active ORDER BY id',[org]),report,halted);
+    const most=(await limits.of(org)).maxSources??Infinity; // a plan lowered later holds even for sources already added
+    await collect(org,s,(await q('SELECT id,kind,value FROM sources WHERE organization_id=$1 AND active ORDER BY id',[org])).slice(0,most),report,halted);
     await read(org,s,report,halted);
    }
    if(report.problems.length)status='problems';
