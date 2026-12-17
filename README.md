@@ -165,6 +165,9 @@ Set `PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD` before the first start 
 - Every action is written to the customer's own audit log ("Odessa Lab") and to the platform log.
 - The database makes sure a platform admin can only exist in the platform workspace, and a customer workspace can never hold one.
 
+### Guided setup (profile questions)
+A new workspace's owner sees a box on the dashboard: **Tell Fursa Desk about you**. About 13 questions: who is applying, what the project does, where, registration, stage, traction, which kinds of opportunity (grants, competitions, accelerators, fellowships, awards, loans), sectors, useful size of funding, where they can apply, and what to leave out. The **server** writes the profile from the answers (no AI call, no cost), so the AI judges fit from a clear profile. The answers are kept and can be changed from **Settings > Answer questions**. **Not now** puts the box away. The profile text can still be edited by hand. Each workspace has its own answers.
+
 ### Limits and cost
 Odessa Lab sets what each workspace may use on the **Limits** button of the Workspaces page. An owner can only go lower in Settings, never higher. A new customer workspace starts with: 5 sources, 2 runs a day, 10 posts per source, US$ 0.50 of AI a day, US$ 8 of AI a month, 1 draft at a time. The first workspace has no platform limits.
 - **Day and month:** every paid AI call sets its worst price aside first. If the workspace's day or month is used up, the call is not made and the person is told which limit stopped it.
@@ -192,7 +195,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Area | Routes |
 |---|---|
 | Sign-in | `POST /api/login`, `/api/logout`, `GET /api/me`, `POST /api/me/password`, `/api/session/lock`, `/api/session/activity` |
-| Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `/reset-owner`, `/limits`, `GET /api/platform/usage`, `GET/POST .../:id/payments` (platform admins only) |
+| Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `GET/PUT /api/setup`, `POST /api/setup/dismiss`, `/reset-owner`, `/limits`, `GET /api/platform/usage`, `GET/POST .../:id/payments` (platform admins only) |
 | Getting started | `GET /api/onboarding` (the six steps, read from real data), `POST /api/me/guide` (`welcomeSeen`, `hidden`; each person's own) |
 | Opportunities | `GET, POST /api/opportunities`, `GET, PATCH, DELETE /api/opportunities/:id` |
 | Checklist and notes | `POST /api/opportunities/:id/checklist` or `/notes`, `PATCH, DELETE /api/checklist/:id` or `/api/notes/:id` |

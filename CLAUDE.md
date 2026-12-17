@@ -23,4 +23,5 @@
 - Drafts (`drafts.js`) use only the founder's facts and mark gaps with `[NEEDED: …]`. Send Claude only the files the person ticked. A save is always a new version.
 - No inline `<script>` or `on…=` attributes: the content security policy blocks them.
 - A new API route needs a line in `tests/permissions.test.js`.
+- The guided setup (`setup.js`, `routes/setup.js`) writes the profile on the server from validated answers. The browser never sends the profile text for it. Any new choice list goes in `setup.js`, so the page and the check use the same list.
 - Getting-started steps (`routes/onboarding.js`) are computed from real data, never ticked by hand. A new owner-only step must also be added to the checklist test.

@@ -19,6 +19,8 @@ const SEED=[
 // puts the database back to the seed, so tests do not depend on each other
 async function reseed(){
  await sql('TRUNCATE opportunities,documents RESTART IDENTITY CASCADE');
+ // the setup reminder is put away, so it does not appear in tests about other things
+ await sql("INSERT INTO settings(organization_id,key,value) VALUES(1,'setup','{\"dismissed\":true}') ON CONFLICT(organization_id,key) DO UPDATE SET value=excluded.value");
  for(const item of SEED)assert.strictEqual((await api.post('api/opportunities',item)).status,201);
 }
 
@@ -610,4 +612,36 @@ test('the privacy and terms pages are open, say they are drafts, and link from s
  assert.match(await page.locator('main').innerText(),/never submits an application/);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  assert.deepStrictEqual(errors,[]);await ctx.close();
+});
+
+test('the guided setup: a fresh owner is asked, answers a few questions, and the profile is written (desktop and phone)',async()=>{
+ for(const size of ['desktop','phone']){
+  await sql("DELETE FROM settings WHERE key='setup'");await sql("UPDATE settings SET value=value-'profile' WHERE key='ingest'");
+  const {page,errors,ctx}=await open('index.html',size);
+  await page.locator('#setup-open').click();
+  const dlg=page.locator('.modal.show');await dlg.waitFor();
+  await dlg.getByRole('button',{name:'Save my profile'}).click();
+  assert.match(await dlg.innerText(),/Fill in the first questions/);
+  await dlg.getByLabel('Who is applying?').fill('Founder, Tanzanian citizen');await dlg.getByLabel('Organisation or project name').fill('Sample: Browser Labs');
+  await dlg.getByLabel('What you build or do').fill('Short');await dlg.getByLabel('Where you are based').fill('Mwanza, Tanzania');
+  await dlg.getByRole('button',{name:'Save my profile'}).click();
+  assert.match(await dlg.innerText(),/at least 40 characters/);
+  await dlg.getByLabel('What you build or do').fill('We make a booking tool for small guesthouses around Lake Victoria.');
+  await dlg.getByRole('button',{name:'Save my profile'}).click();
+  assert.match(await dlg.innerText(),/at least one kind/);
+  await dlg.getByLabel('Grants').check();await dlg.getByLabel('Tanzania',{exact:true}).check();
+  await dlg.getByRole('button',{name:'Save my profile'}).click();await toast(page,'Profile saved');
+  const saved=(await sql("SELECT value->>'profile' AS p FROM settings WHERE key='ingest' AND organization_id=1"))[0].p;
+  assert.match(saved,/Organisation: Sample: Browser Labs\. We make a booking tool/);
+  assert.strictEqual(await page.locator('#setup-open').count(),0,'the reminder is gone');
+  assert.deepStrictEqual(errors,[]);
+  await ctx.close();
+ }
+ // "Not now" hides it, and Settings still offers the questions
+ await sql("DELETE FROM settings WHERE key='setup'");await sql("UPDATE settings SET value=value-'profile' WHERE key='ingest'");
+ const {page,ctx}=await open('index.html','desktop');
+ await page.locator('#setup-later').click();await toast(page,'later');
+ assert.strictEqual(await page.locator('#setup-later').count(),0);
+ await page.goto(base+'settings.html');await page.locator('#setup-open').waitFor();
+ await ctx.close();
 });

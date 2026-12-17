@@ -1,7 +1,7 @@
 // The getting-started checklist and the first-sign-in welcome. What is done is read from the real data,
 // so nobody ticks anything by hand and the list cannot be wrong.
 const {q,one}=require('../db'),{wrap}=require('../http'),{allow}=require('../auth');
-const settings=require('../settings'),runner=require('../ingest/run');
+const settings=require('../settings'),runner=require('../ingest/run'),setup=require('./setup');
 
 const PLACEHOLDER=/\[[^\]\n]{1,80}\]/; // "[fill in]" left over from the template
 const count=async(sql,org)=>(await one(sql,[org])).n;
@@ -27,7 +27,7 @@ async function steps(org){
 module.exports=app=>{
  app.get('/api/onboarding',allow('data.read'),wrap(async(req,res)=>{
   const list=await steps(req.org);
-  res.json({steps:list,hidden:(await one('SELECT onboarding_hidden AS h FROM users WHERE id=$1 AND organization_id=$2',[req.user.id,req.org])).h});
+  res.json({steps:list,setupNeeded:await setup.needed(req.org),hidden:(await one('SELECT onboarding_hidden AS h FROM users WHERE id=$1 AND organization_id=$2',[req.user.id,req.org])).h});
  }));
  // personal: what this person has seen, and whether they hid the checklist
  app.post('/api/me/guide',wrap(async(req,res)=>{

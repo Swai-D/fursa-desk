@@ -126,3 +126,15 @@ test('the first workspace is the one the old data was moved into',async()=>{
  assert.strictEqual((await sql("SELECT name FROM organizations WHERE id=1"))[0].name,'Odessa Lab Technologies');
  assert.ok((await sql("SELECT name FROM schema_migrations")).some(r=>r.name==='001_workspaces.sql'));
 });
+
+test('the guided setup answers and the profile written from them stay in their own workspace',async()=>{
+ const body={applicant:'Sample applicant of A',organisation:'Sample: A Co',about:'We build something for farmers in Tanzania, and this text is long enough.',location:'Arusha',
+  registration:'registered',stage:'revenue',wants:['grants'],regions:['Tanzania']};
+ assert.strictEqual((await a.call('PUT','api/setup',body)).status,200);
+ const seen=(await b.get('api/setup')).data;
+ assert.deepStrictEqual([seen.answers,seen.needed],[null,true],'B sees nothing of A');
+ assert.ok(!(await b.get('api/settings')).data.profile.includes('Sample: A Co'));
+ assert.strictEqual((await b.post('api/setup/dismiss',{})).status,200);
+ assert.strictEqual((await a.get('api/setup')).data.dismissed,false,"B's Not now does not reach A");
+ assert.strictEqual((await a.get('api/setup')).data.answers.organisation,'Sample: A Co');
+});
