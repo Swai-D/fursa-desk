@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --env-file=.env server.js",
-    "test": "node --test --test-concurrency=1 tests/api.test.js tests/ingest.test.js tests/drafts.test.js tests/gemini.test.js tests/permissions.test.js tests/isolation.test.js tests/workspaces.test.js tests/platform.test.js tests/limits.test.js tests/ui.test.js"
+    "test": "node --test --test-concurrency=1 tests/api.test.js tests/ingest.test.js tests/drafts.test.js tests/gemini.test.js tests/permissions.test.js tests/isolation.test.js tests/workspaces.test.js tests/platform.test.js tests/limits.test.js tests/setup.test.js tests/ui.test.js"
   },
   "engines": {
     "node": ">=20.6"

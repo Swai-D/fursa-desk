@@ -118,6 +118,10 @@ const row=i=>`<a class="dx-row" href="${link(i)}"><span class="dx-stripe" style=
 // Getting started: every step is read from the real data. Only the owner sees it.
 function started(){
  if(!isOwner()||!ONBOARD)return '';
+ const ask=ONBOARD.setupNeeded?`<div class="alert alert-primary d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3" role="status"><span><b>Tell Fursa Desk about you.</b> Answer a few questions (about 3 minutes) and it writes your profile. The AI uses it to score every opportunity.</span><span><button type="button" class="btn btn-sm btn-primary" id="setup-open">Start</button> <button type="button" class="btn btn-sm btn-light" id="setup-later">Not now</button></span></div>`:'';
+ return ask+startedList();
+}
+function startedList(){
  const list=ONBOARD.steps,done=list.filter(x=>x.done).length,all=done===list.length;
  if(ONBOARD.hidden)return all?'':'<p class="small mb-3"><button type="button" class="btn btn-link p-0" id="guide-show"><i class="bx bx-rocket me-1"></i>Show the getting-started checklist</button></p>';
  const row=x=>`<li class="list-group-item d-flex gap-3 px-0 align-items-start"><i class="bx ${x.done?'bxs-check-circle text-success':'bx-circle text-muted'} font-size-22 mt-1" aria-hidden="true"></i><div class="flex-grow-1"><a class="fw-semibold ${x.done?'text-muted text-decoration-line-through':''}" href="${x.href}"><span class="visually-hidden">${x.done?'Done: ':'To do: '}</span>${esc(x.title)}</a>${x.done?'':`<div class="small text-muted">${esc(x.hint)}</div>`}</div></li>`;
@@ -422,7 +426,7 @@ function settings(){
  const select=(name,label,options)=>`<div class="col-sm-6 mb-3"><label class="form-label" for="s-${name}">${label}</label><select class="form-select" id="s-${name}" name="${name}" data-keep ${off}>${options.map(([v,text])=>`<option value="${v}" ${String(v)===String(s[name])?'selected':''}>${esc(text)}</option>`).join('')}</select></div>`;
 const models=s.models.map(m=>[m.id,m.label]);
  const hours=Object.entries({...HOURS,...(HOURS[s.intervalHours]?{}:{[s.intervalHours]:`Every ${s.intervalHours} hours`})});
- const form=`<form id="settings-form" novalidate><label class="form-label" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="6" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><div class="small text-muted mb-3"><p class="mb-1">The AI judges how well each opportunity fits this. A short profile gives vague scores. Include:</p><ul class="mb-2"><li>You: name, age, gender (some grants need it), citizenship</li><li>Company: what it builds, when it started, BRELA registration and tax (TIN) status</li><li>Where you are, your stage, your traction and team size</li><li>Sector, funding so far, and what you are looking for</li></ul>${isOwner()?'<button type="button" class="btn btn-sm btn-light" id="profile-template"><i class="bx bx-edit me-1"></i>Use a template</button> <span>It adds lines with [brackets]. Replace each one, or delete the line.</span>':''}</div>
+ const form=`<form id="settings-form" novalidate><label class="form-label" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="6" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><div class="small text-muted mb-3"><p class="mb-1">The AI judges how well each opportunity fits this. A short profile gives vague scores. Include:</p><ul class="mb-2"><li>You: name, age, gender (some grants need it), citizenship</li><li>Company: what it builds, when it started, BRELA registration and tax (TIN) status</li><li>Where you are, your stage, your traction and team size</li><li>Sector, funding so far, and what you are looking for</li></ul>${isOwner()?'<button type="button" class="btn btn-sm btn-primary" id="setup-open"><i class="bx bx-list-check me-1"></i>Answer questions</button> <button type="button" class="btn btn-sm btn-light" id="profile-template"><i class="bx bx-edit me-1"></i>Use a template</button> <span>It adds lines with [brackets]. Replace each one, or delete the line.</span>':''}</div>
   <div class="row">${select('intervalHours','Collect automatically',hours)}${num('runsPerDay','Most runs in a day','min="1" max="24"')}${select('model','Model that reads posts',models)}${select('backupModel','Backup for reading posts',[['','None (no backup)'],...models])}${select('draftModel','Model that writes drafts',models)}${select('backupDraftModel','Backup for drafts',[['','None (no backup)'],...models])}${num('postsPerSource','Posts per account or hashtag','min="1" max="50"')}${num('maxAgeDays','Look back (days)','min="1" max="90"')}${num('dailyCapUsd','Daily AI limit (US$)','min="0" max="100" step="0.1"')}</div>
   <p class="small text-muted">A backup is used only when the first model has no key or credit, or is not answering. Posts, your profile and ticked files then go to that provider instead (Claude: Anthropic, Gemini: Google). Use a Gemini key with billing turned on: Google may use content sent with a free key to improve its products. Prices are in <code>ingest/llm.js</code>.</p>
   ${planNote(s)}
@@ -446,6 +450,7 @@ function wireStatus(){
 const TEMPLATE='Founder: [name, age, gender if relevant, citizenship]\nCompany: [name, what it builds, year started]\nRegistration: [BRELA registered? how long, tax/TIN status]\nLocation: [city, country]\nStage: [idea / prototype / first customers / revenue]\nTraction: [users, customers, revenue range]\nTeam: [number of people, roles]\nSector: [e.g. fintech, agritech, education]\nFunding so far: [none / grants / investors]\nLooking for: [grants, competitions, accelerators, amounts]';
 function settingsWidgets(){
  wireStatus();
+ if($('#setup-open'))$('#setup-open').onclick=setupGuide;
  if($('#profile-template'))$('#profile-template').onclick=()=>{
   const box=$('#s-profile'),old=box.value.trim();
   const add=()=>{box.value=(old?old+'\n\n':'')+TEMPLATE;box.focus()};
@@ -482,10 +487,10 @@ function toast(message,type='success'){
  t.querySelector('.bt-x').onclick=close;setTimeout(close,type==='error'?8000:4200);
 }
 // A form pop-up, or, when "danger" is set, the centred "are you sure?" box with an icon.
-function dialog(heading,body,okText,onOk,danger){
+function dialog(heading,body,okText,onOk,danger,wide){
  const fail='<div class="text-danger mt-2" role="alert" data-err></div>',cancel='<button type="button" class="btn btn-light px-4" data-bs-dismiss="modal">Cancel</button>';
  const ok=`<button type="submit" class="btn btn-${danger?'danger':'primary'} px-4">${okText}</button>`;
- document.body.insertAdjacentHTML('beforeend',`<div class="modal fade" tabindex="-1" aria-labelledby="dlg-title"><div class="modal-dialog modal-dialog-centered ${danger?'modal-sm':''}">${danger
+ document.body.insertAdjacentHTML('beforeend',`<div class="modal fade" tabindex="-1" aria-labelledby="dlg-title"><div class="modal-dialog modal-dialog-centered ${danger?'modal-sm':wide?'modal-lg modal-dialog-scrollable':''}">${danger
   ?`<form class="modal-content confirm-box danger" novalidate><div class="modal-body text-center pt-4"><div class="confirm-ico"><i class="bx ${okText==='Delete'?'bx-trash':'bx-x-circle'}"></i></div><h5 class="mb-2" id="dlg-title">${heading}</h5><div class="text-muted">${body}</div>${fail}</div><div class="modal-footer justify-content-center border-0 pt-0">${cancel}${ok}</div></form>`
   :`<form class="modal-content" novalidate><div class="modal-header"><h5 class="modal-title" id="dlg-title">${heading}</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">${body}${fail}</div><div class="modal-footer">${cancel}${ok}</div></form>`}</div></div>`);
  const el=document.body.lastElementChild,modal=new bootstrap.Modal(el),form=el.querySelector('form'),back=document.activeElement;
@@ -499,6 +504,35 @@ function dialog(heading,body,okText,onOk,danger){
   ok.disabled=false;
  };
  modal.show();
+}
+// The guided setup: a few questions, and the server writes the profile from the answers.
+async function setupGuide(){
+ const S=await api('GET','api/setup'),a=S.answers||{},O=S.options;
+ const box=(name,label,val,{area=false,max=200,hint='',req=false}={})=>`<div class="mb-3"><label class="form-label" for="su-${name}">${label}${req?'':' <span class="text-muted fw-normal">(optional)</span>'}</label>${area
+  ?`<textarea class="form-control" id="su-${name}" name="${name}" rows="3" maxlength="${max}">${esc(val||'')}</textarea>`
+  :`<input class="form-control" id="su-${name}" name="${name}" maxlength="${max}" value="${esc(val||'')}">`}${hint?`<div class="form-text">${hint}</div>`:''}</div>`;
+ const pick=(name,label,list,vals)=>`<fieldset class="mb-3"><legend class="form-label fs-6">${label}</legend>${list.map(([v,t])=>`<div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="${name}" value="${esc(v)}" id="su-${name}-${esc(v)}" ${(vals||[]).includes(v)?'checked':''}><label class="form-check-label" for="su-${name}-${esc(v)}">${esc(t)}</label></div>`).join('')}</fieldset>`;
+ const one=(name,label,list,val)=>`<div class="mb-3"><label class="form-label" for="su-${name}">${label}</label><select class="form-select" id="su-${name}" name="${name}">${list.map(([v,t])=>`<option value="${esc(v)}" ${v===val?'selected':''}>${esc(t)}</option>`).join('')}</select></div>`;
+ dialog('Tell Fursa Desk about you',`<p class="text-muted">Plain answers are best. They become your profile, which the AI uses to judge how well each opportunity fits you. Only your workspace sees them. You can change them any time.</p>
+  <h6 class="mt-3">About you</h6>${box('applicant','Who is applying?',a.applicant,{max:200,req:true,hint:'For example: founder, Tanzanian citizen, 27, woman. Some grants need age, gender or citizenship.'})}
+  ${box('organisation','Organisation or project name',a.organisation,{max:120,req:true})}
+  ${box('about','What you build or do',a.about,{area:true,max:600,req:true,hint:'At least 40 characters. What is it, for whom, and why does it matter?'})}
+  ${box('location','Where you are based',a.location,{max:120,req:true,hint:'City and country'})}${box('started','When it started',a.started,{max:40})}
+  ${one('registration','Registration',O.registration,a.registration)}${box('registrationNote','Registration details',a.registrationNote,{max:150,hint:'For example: BRELA 2024, has a TIN'})}
+  ${one('stage','Stage',O.stages,a.stage)}${box('traction','Traction',a.traction,{area:true,max:600,hint:'Users, customers, revenue, team size, funding so far'})}
+  <h6 class="mt-4">What you are looking for</h6>
+  ${pick('wants','Kinds of opportunity',O.wants,a.wants)}${box('sectors','Sectors',a.sectors,{max:200,hint:'For example: fintech, agriculture, education, climate'})}
+  ${box('amount','Useful size of funding',a.amount,{max:120,hint:'For example: USD 5,000 to 50,000'})}${pick('regions','Where you can apply',O.regions,a.regions)}
+  ${box('avoid','Leave out',a.avoid,{area:true,max:500,hint:'For example: only for registered companies older than 3 years, only for students'})}`,
+  'Save my profile',async d=>{
+   const v=k=>String(d.get(k)||'').trim(),body={};
+   for(const k of ['applicant','organisation','about','location','started','registration','registrationNote','stage','traction','sectors','amount','avoid'])body[k]=v(k);
+   body.wants=d.getAll('wants');body.regions=d.getAll('regions');
+   if(!body.applicant||!body.organisation||!body.about||!body.location)return 'Fill in the first questions that are not marked optional.';
+   if(body.about.length<40)return 'Say a little more about what you do (at least 40 characters).';
+   if(!body.wants.length||!body.regions.length)return 'Choose at least one kind of opportunity and one place.';
+   await api('PUT','api/setup',body);await refresh();toast('Profile saved');
+  },false,true);
 }
 function guide(hidden){return act(async()=>{await api('POST','api/me/guide',{hidden});ONBOARD.hidden=hidden},hidden?'Hidden. Bring it back from the top of the dashboard.':'Checklist is back','info')}
 // Reads the page's data again and redraws. Returns false, with a message on screen, when that fails.
@@ -668,6 +702,8 @@ function draw(){
  el.querySelectorAll('[data-new]').forEach(x=>x.onclick=newOpportunity);
  uploader();wireFiles();
  if(el.dataset.page==='platform')platformWidgets();
+ if($('#setup-open'))$('#setup-open').onclick=setupGuide;
+ if($('#setup-later'))$('#setup-later').onclick=()=>act(async()=>{await api('POST','api/setup/dismiss');ONBOARD.setupNeeded=false},'You can start it later from Settings','info');
  if($('#guide-hide'))$('#guide-hide').onclick=()=>guide(true);
  if($('#guide-show'))$('#guide-show').onclick=()=>guide(false);
  if(el.dataset.page==='settings')settingsWidgets();

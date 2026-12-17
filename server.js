@@ -29,6 +29,7 @@ require('./routes/admin')(app);
 require('./routes/ingest')(app);
 require('./routes/drafts')(app);
 require('./routes/onboarding')(app);
+require('./routes/setup')(app);
 require('./routes/platform')(app);
 app.use('/api',(req,res)=>res.status(404).json({error:'No such API address'}));
 
