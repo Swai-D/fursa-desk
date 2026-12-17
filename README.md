@@ -158,7 +158,9 @@ The first workspace has no end date, so it is never limited this way. Collection
 Set `PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD` before the first start after this update. They create the platform workspace and its admin once. That admin sees only the Workspaces page:
 - **New workspace:** name, owner and email. The app makes a temporary password and shows it once. The owner must change it at first sign-in. A new workspace starts with a 30 day trial and an **empty profile** (it never inherits Odessa Lab's).
 - **Payment:** amount, method (M-Pesa, Selcom, bank), receipt, paid-until date. The same receipt cannot be recorded twice.
+- **Reset owner password:** if the temporary password is lost, make a new one (shown once). The old password and sessions stop working.
 - **Extend trial**, **Switch off**, **Switch on**.
+- A payment can only move the end date later, never earlier. A date more than 3 years away is refused.
 - It shows counts and dates for each workspace: people, number of opportunities, last active. **It never shows titles, files, notes, profiles or drafts.** There is no "sign in as the customer".
 - Every action is written to the customer's own audit log ("Odessa Lab") and to the platform log.
 - The database makes sure a platform admin can only exist in the platform workspace, and a customer workspace can never hold one.
@@ -181,7 +183,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Area | Routes |
 |---|---|
 | Sign-in | `POST /api/login`, `/api/logout`, `GET /api/me`, `POST /api/me/password`, `/api/session/lock`, `/api/session/activity` |
-| Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `GET/POST .../:id/payments` (platform admins only) |
+| Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `/reset-owner`, `GET/POST .../:id/payments` (platform admins only) |
 | Getting started | `GET /api/onboarding` (the six steps, read from real data), `POST /api/me/guide` (`welcomeSeen`, `hidden`; each person's own) |
 | Opportunities | `GET, POST /api/opportunities`, `GET, PATCH, DELETE /api/opportunities/:id` |
 | Checklist and notes | `POST /api/opportunities/:id/checklist` or `/notes`, `PATCH, DELETE /api/checklist/:id` or `/api/notes/:id` |

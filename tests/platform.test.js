@@ -127,6 +127,29 @@ test('a recorded payment opens the workspace again',async()=>{
  assert.ok(rows((await owner.get('api/audit')).data).some(r=>r.action==='platform.payment'),'the payment is in the customer log');
 });
 
+test('a late receipt never shortens access, and a far-away date is refused',async()=>{
+ const url=`api/platform/workspaces/${workspaceId}/payments`,day=n=>new Date(Date.now()+n*DAY).toISOString().slice(0,10);
+ const before=(await sql('SELECT paid_until FROM organizations WHERE id=$1',[workspaceId]))[0].paid_until;
+ assert.strictEqual((await admin.post(url,{amountTzs:1000,method:'Bank',reference:'SAMPLE-LATE',paidUntil:day(2)})).status,201);
+ assert.strictEqual(+(await sql('SELECT paid_until FROM organizations WHERE id=$1',[workspaceId]))[0].paid_until,+before);
+ assert.strictEqual((await admin.post(url,{amountTzs:1000,method:'Bank',reference:'SAMPLE-FAR',paidUntil:day(365*5)})).status,400);
+});
+
+test('a lost temporary password can be replaced, and only for an owner of that workspace',async()=>{
+ const url=`api/platform/workspaces/${workspaceId}/reset-owner`;
+ assert.strictEqual((await admin.post(url,{ownerEmail:'nobody@acme.example.com'})).status,404);
+ assert.strictEqual((await admin.post(url,{ownerEmail:OWNER.email})).status,404,'an owner of another workspace');
+ const r=await admin.post(url,{ownerEmail:'owner@acme.example.com'});
+ assert.strictEqual(r.status,200);assert.match(r.data.temporaryPassword,/^[A-Za-z2-9]{14}$/);
+ assert.strictEqual((await owner.get('api/me')).status,401,'old sessions stop');
+ const again=client(server.base);
+ assert.strictEqual((await again.signIn('owner@acme.example.com',NEW_PASSWORD)).status,401,'the old password stops');
+ assert.strictEqual((await again.signIn('owner@acme.example.com',r.data.temporaryPassword)).status,200);
+ assert.strictEqual((await again.get('api/settings')).data.code,'PASSWORD_CHANGE_REQUIRED');
+ assert.strictEqual((await again.post('api/me/password',{currentPassword:r.data.temporaryPassword,password:NEW_PASSWORD})).status,200);
+ owner=again;
+});
+
 test('extending a trial counts from today or from its end, whichever is later',async()=>{
  await sql('UPDATE organizations SET paid_until=NULL,trial_ends_at=now()-interval \'3 days\' WHERE id=$1',[workspaceId]);
  const r=await admin.post(`api/platform/workspaces/${workspaceId}/trial`,{days:14});

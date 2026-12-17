@@ -49,6 +49,19 @@ module.exports=app=>{
   res.status(201).json({workspace:made,ownerEmail:mail,temporaryPassword:password});
  }));
 
+ // a lost temporary password: a new one, shown once. The old one and all sessions stop working.
+ app.post('/api/platform/workspaces/:id/reset-owner',platformOnly,wrap(async(req,res)=>{
+  const oid=id(req.params.id),mail=email(req.body.ownerEmail),password=tempPassword(),hash=await bcrypt.hash(password,12);
+  await tx(async run=>{
+   await target(oid,run);
+   const [u]=await run("UPDATE users SET password_hash=$3,must_change_password=TRUE WHERE organization_id=$1 AND lower(email)=lower($2) AND role='owner' RETURNING id",[oid,mail,hash]);
+   if(!u)fail(404,'No owner with that email in this workspace');
+   await run('DELETE FROM auth_sessions WHERE user_id=$1',[u.id]);
+   await record(run,req,oid,'reset_owner_password',{owner:mail});
+  });
+  res.json({ownerEmail:mail,temporaryPassword:password});
+ }));
+
  app.post('/api/platform/workspaces/:id/suspend',platformOnly,wrap(async(req,res)=>{
   const oid=id(req.params.id);
   await tx(async run=>{
@@ -90,12 +103,14 @@ module.exports=app=>{
    until=date(req.body.paidUntil,'Paid until')||fail(400,'Paid until is required'),note=text(req.body.note,'Note',{max:500});
   const today=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Dar_es_Salaam'});
   if(until<=today)fail(400,'Paid until must be a future date');
+  if(until>new Date(Date.now()+3*366*864e5).toLocaleDateString('en-CA',{timeZone:'Africa/Dar_es_Salaam'}))fail(400,'Paid until is more than 3 years away. Check the date.');
   const pay=await tx(async run=>{
    await target(oid,run);
    // to the end of that day, Tanzania time
    const [p]=await run("INSERT INTO workspace_payments(organization_id,amount_tzs,method,reference,paid_until,note,recorded_by) VALUES($1,$2,$3,$4,($5||' 23:59:59+03')::timestamptz,$6,$7) ON CONFLICT DO NOTHING RETURNING id,amount_tzs,method,reference,paid_until",[oid,amount,method,reference,until,note,req.user.id]);
    if(!p)fail(409,'This receipt is already recorded');
-   await run('UPDATE organizations SET paid_until=$2 WHERE id=$1 AND NOT is_platform',[oid,p.paid_until]);
+   // a payment can only move the end date later, never earlier (late receipts, two admins at once)
+   await run('UPDATE organizations SET paid_until=greatest($2::timestamptz,coalesce(paid_until,$2::timestamptz),coalesce(trial_ends_at,$2::timestamptz)) WHERE id=$1 AND NOT is_platform',[oid,p.paid_until]);
    await record(run,req,oid,'payment',{amountTzs:amount,method,reference,paidUntil:until});
    return p;
   });

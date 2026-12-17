@@ -155,6 +155,7 @@ function platform(){
   <td>${w.people}</td><td>${w.opportunities}</td><td>${w.last_active?DAYFMT(w.last_active):'Never'}</td>
   <td class="text-end text-nowrap"><button type="button" class="btn btn-sm btn-light" data-ws-pay="${w.id}">Payment</button>
   ${w.paid_until?'':`<button type="button" class="btn btn-sm btn-light" data-ws-trial="${w.id}">Extend trial</button>`}
+  <button type="button" class="btn btn-sm btn-light" data-ws-reset="${w.id}">Reset owner password</button>
   ${w.status==='active'?`<button type="button" class="btn btn-sm btn-outline-danger" data-ws-off="${w.id}">Switch off</button>`:`<button type="button" class="btn btn-sm btn-outline-success" data-ws-on="${w.id}">Switch on</button>`}</td></tr>`;
  return title('Workspaces','Customers of Fursa Desk. You see counts and dates, never their opportunities.','<button type="button" class="btn btn-primary" id="ws-new"><i class="bx bx-plus me-1"></i>New workspace</button>')
   +card('',PLATFORM.length?`<div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Workspace</th><th>Plan</th><th>Date</th><th>People</th><th>Opportunities</th><th>Last active</th><th></th></tr></thead><tbody>${PLATFORM.map(row).join('')}</tbody></table></div>`:empty('No customer workspaces yet'));
@@ -182,6 +183,12 @@ function platformWidgets(){
  el.querySelectorAll('[data-ws-trial]').forEach(x=>x.onclick=()=>{const w=named(x.dataset.wsTrial);
   dialog(`Extend the trial of ${esc(w.name)}`,field('days','Extra days','number','min="1" max="90" required','14'),'Extend',async d=>{
    await api('POST',`api/platform/workspaces/${w.id}/trial`,{days:+d.get('days')});await refresh();toast('Trial extended');
+  });
+ });
+ el.querySelectorAll('[data-ws-reset]').forEach(x=>x.onclick=()=>{const w=named(x.dataset.wsReset);
+  dialog(`Reset the password of ${esc(w.name)}`,field('ownerEmail','Owner email','email','maxlength="200" required autocapitalize="off"',w.owners[0]?.email||''),'Make new password',async d=>{
+   const r=await api('POST',`api/platform/workspaces/${w.id}/reset-owner`,{ownerEmail:String(d.get('ownerEmail')||'').trim()});
+   dialog('New temporary password',`<p>Send this to ${esc(r.ownerEmail)}. It is shown <b>only once</b>. The old password and all their sessions stopped working.</p><label class="form-label" for="w-pass">Temporary password</label><input class="form-control font-monospace" id="w-pass" readonly value="${esc(r.temporaryPassword)}">`,'Done',async()=>{});
   });
  });
  el.querySelectorAll('[data-ws-off]').forEach(x=>x.onclick=()=>{const w=named(x.dataset.wsOff);

@@ -68,6 +68,6 @@ module.exports=app=>{
 
  app.get('/api/audit',allow('audit.read'),wrap(async(req,res)=>{
   const limit=Math.min(Math.max(parseInt(req.query.limit,10)||100,1),200),offset=Math.min(Math.max(parseInt(req.query.offset,10)||0,0),1e6);
-  res.json(await q(`SELECT a.id,a.user_id,u.name AS user_name,a.action,a.entity,a.entity_id,a.details,a.created_at FROM audit_log a LEFT JOIN users u ON u.id=a.user_id AND u.organization_id=a.organization_id WHERE a.organization_id=$1 ORDER BY a.id DESC LIMIT ${limit} OFFSET ${offset}`,[req.org]));
+  res.json(await q(`SELECT a.id,CASE WHEN u.id IS NULL THEN NULL ELSE a.user_id END AS user_id,u.name AS user_name,a.action,a.entity,a.entity_id,a.details,a.created_at FROM audit_log a LEFT JOIN users u ON u.id=a.user_id AND u.organization_id=a.organization_id WHERE a.organization_id=$1 ORDER BY a.id DESC LIMIT ${limit} OFFSET ${offset}`,[req.org]));
  }));
 };

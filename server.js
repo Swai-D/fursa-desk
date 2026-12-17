@@ -90,6 +90,8 @@ async function platformAdmin(){
  const problem=SEC.passwordProblem(password,email);
  if(problem)throw new Error('PLATFORM_ADMIN_PASSWORD: '+problem);
  const hash=await bcrypt.hash(password,12);
+ const taken=await one('SELECT 1 /* global: sign-in emails are unique across all workspaces */ FROM users WHERE lower(email)=$1',[email]);
+ if(taken)throw new Error('PLATFORM_ADMIN_EMAIL is already used by a customer account. Use another email.');
  await tx(async run=>{
   const [g]=await run("INSERT INTO organizations(name,is_platform) VALUES('Odessa Lab platform',TRUE) RETURNING id");
   await run("INSERT INTO users(organization_id,name,email,role,password_hash,is_platform_admin) VALUES($1,$2,$3,'owner',$4,TRUE)",[g.id,env.PLATFORM_ADMIN_NAME||'Platform admin',email,hash]);

@@ -17,7 +17,7 @@ const ROUTES={
 // signing in and out, and the two doors that have their own key
 const OTHER=['POST /api/login','POST /api/logout','POST /api/session/lock','POST /api/session/activity','GET /api/me','POST /api/me/guide','POST /api/me/password','POST /api/external/opportunities'];
 // Odessa Lab's own pages: platform admins only. Customer owners get 403, even the first workspace's.
-const PLATFORM_ROUTES=['GET /api/platform/workspaces','POST /api/platform/workspaces','POST /api/platform/workspaces/:id/suspend','POST /api/platform/workspaces/:id/reactivate','POST /api/platform/workspaces/:id/trial','GET /api/platform/workspaces/:id/payments','POST /api/platform/workspaces/:id/payments'];
+const PLATFORM_ROUTES=['GET /api/platform/workspaces','POST /api/platform/workspaces','POST /api/platform/workspaces/:id/suspend','POST /api/platform/workspaces/:id/reset-owner','POST /api/platform/workspaces/:id/reactivate','POST /api/platform/workspaces/:id/trial','GET /api/platform/workspaces/:id/payments','POST /api/platform/workspaces/:id/payments'];
 const LEVEL={viewer:1,member:2,owner:3},PASSWORD='Temporary-7781!';
 
 let server,people;
