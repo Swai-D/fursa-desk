@@ -1,6 +1,6 @@
 // Email alerts: new opportunities that fit well, and deadlines in 7 days and 1 day.
 // One email per person per round, only for work that has not been announced before (alert_log).
-const {pool,tx,q}=require('./db'),mail=require('./mail'),settings=require('./settings'),{accessState,works}=require('./workspace'),budget=require('./budget');
+const {pool,tx,q}=require('./db'),mail=require('./mail'),whatsapp=require('./whatsapp'),limits=require('./limits'),settings=require('./settings'),{accessState,works}=require('./workspace'),budget=require('./budget');
 const LOCK=[6,0];
 const PER_WORKSPACE_PER_DAY=100;          // alerts one workspace can cause in a day
 const SHOW=10;                            // items listed in one email; the rest are counted
@@ -44,13 +44,32 @@ async function one(run,org,name,today){
  const sentToday=+(await run("SELECT count(*) AS n FROM alert_log WHERE organization_id=$1 AND sent_at>=now()-interval '24 hours'",[org]))[0].n;
  const room=Math.max(0,PER_WORKSPACE_PER_DAY-sentToday),take=items.slice(0,room);
  if(!take.length)return 0;
- const people=await run("SELECT name,email,alerts_fit,alerts_deadlines FROM users WHERE organization_id=$1 AND active ORDER BY id",[org]);
+ const people=await run("SELECT id,name,email,alerts_fit,alerts_deadlines,alert_channel,whatsapp_number FROM users WHERE organization_id=$1 AND active ORDER BY id",[org]);
+ const plan=await limits.of(org);
+ // WhatsApp costs per message: a workspace has its own daily number, and the whole app has one too
+ let used=+(await run("SELECT count(*) AS n FROM message_log WHERE organization_id=$1 AND created_at>=now()-interval '24 hours'",[org]))[0].n;
+ let usedAll=+(await run("SELECT count(*) AS n FROM message_log /* global: the WhatsApp total counts every workspace together */ WHERE created_at>=now()-interval '24 hours'"))[0].n;
+ const waRoom=()=>used<(plan.whatsappPerDay??Infinity)&&usedAll<whatsapp.dailyMax();
  let sent=0,reached=false;
  for(const p of people){
   const mine=take.filter(i=>i.kind==='fit'?p.alerts_fit:p.alerts_deadlines);
   if(!mine.length)continue;
-  try{await mail.send({to:p.email,...compose(name,mine,p.name.split(' ')[0])});sent++;reached=true}
-  catch(e){console.error('Alert email failed:',e.message)}
+  const first=p.name.split(' ')[0];
+  let told=false;
+  // WhatsApp first, unless the person chose email only
+  if(p.alert_channel!=='email'&&p.whatsapp_number&&whatsapp.ready()&&waRoom()){
+   try{
+    await whatsapp.sendAlert(p.whatsapp_number,{name:whatsapp.oneLine(first,40),summary:whatsapp.summary(mine),link:base()||'Fursa Desk'});
+    await run("INSERT INTO message_log(organization_id,user_id,channel,kind) VALUES($1,$2,'whatsapp','alert')",[org,p.id]);
+    used++;usedAll++;sent++;told=true;
+   }catch(e){console.error('WhatsApp alert failed:',e.message)}
+  }
+  // email is the second channel: it is used when WhatsApp was not possible, or when the person chose email or both
+  if((p.alert_channel!=='whatsapp'||!told)&&mail.ready()){
+   try{await mail.send({to:p.email,...compose(name,mine,first)});sent++;told=true}
+   catch(e){console.error('Alert email failed:',e.message)}
+  }
+  if(told)reached=true;
  }
  // announced once at least one person was told; if nobody could be reached (service down) the next round tries again.
  // A person who switched everything off counts as "nothing to tell", so their workspace does not repeat itself forever.
@@ -65,7 +84,7 @@ async function one(run,org,name,today){
 }
 // One round for every workspace that may work. Only one copy of the app runs it at a time (also during a deploy).
 async function tick(){
- if(!mail.ready())return {sent:0,off:true};
+ if(!mail.ready()&&!whatsapp.ready())return {sent:0,off:true};
  return tx(async run=>{
   if(!(await run('SELECT pg_try_advisory_xact_lock($1,$2) AS ok',LOCK))[0].ok)return {sent:0,busy:true};
   const today=budget.today();let sent=0;

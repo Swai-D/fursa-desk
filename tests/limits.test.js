@@ -86,6 +86,9 @@ test('workspaces made before the limits existed get the plan, the first one stay
  const text=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','migrations','003_limits.sql'),'utf8');
  await sql("UPDATE organizations SET limits='{}' WHERE id=$1",[orgId]);
  await sql(text.slice(text.indexOf('UPDATE organizations'),text.indexOf(';',text.indexOf('UPDATE organizations'))+1));
+ // migration 005 adds the WhatsApp limit to the workspaces that already have the plan
+ const m5=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','migrations','005_whatsapp.sql'),'utf8');
+ await sql(m5.slice(m5.indexOf('UPDATE organizations'),m5.lastIndexOf(';')+1));
  assert.deepStrictEqual((await sql('SELECT limits FROM organizations WHERE id=$1',[orgId]))[0].limits,limits.PLAN);
  assert.deepStrictEqual((await sql('SELECT limits FROM organizations WHERE id=1'))[0].limits,{});
  await admin.post(`api/platform/workspaces/${orgId}/limits`,{maxSources:3});

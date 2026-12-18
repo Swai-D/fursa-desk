@@ -173,6 +173,27 @@ Every 15 minutes the server looks at each workspace that may work and emails its
 One email per person per round, with a link to each item. Each person switches their own alerts off under **Settings > My alerts**. Workspaces that are read-only, locked or switched off get nothing. A workspace causes at most 100 alerts in 24 hours. Opportunities already in the Inbox when alerts were first added are not announced.
 Emails go through [Resend](https://resend.com). Set `RESEND_API_KEY`, `EMAIL_FROM` (an address on a domain you verified in Resend) and `APP_URL` (the public address, for links). **Without the key and the sender address nothing is sent.** If the email service is down the alert is tried again next round. If a deadline date is edited after its alert, that alert is not sent again.
 
+### WhatsApp alerts (first choice) and email (second)
+Most people in Tanzania already use WhatsApp, so alerts go there first. Each person chooses under **Settings > My alerts**:
+- **WhatsApp first, email if WhatsApp is not possible** (the default),
+- **WhatsApp and email**, or
+- **Email only**.
+
+To use WhatsApp a person types their number with the country code, gets a 6-digit code on WhatsApp, and types it back. Only then is the number saved (so nobody can make the app message someone else). A code works for 10 minutes and 5 tries. At most 3 codes an hour and 10 a day per person. The page only ever shows the number masked, and **Remove** deletes it.
+
+WhatsApp messages are charged **per message** by Meta (about US$ 0.004 for a utility message in Tanzania, according to a third-party price list; check Meta's rate card). So every message is counted in `message_log` and limited: **each workspace** has "WhatsApp messages per day" on the Limits button (starting plan: 20), and **the whole app** has `PLATFORM_WHATSAPP_DAILY_MAX` (default 300). Over a limit, the alert goes by email.
+
+**Set up (Odessa Lab, once):**
+1. In Meta Business Suite, make a WhatsApp Business account and add a phone number. Business verification is needed for real volume.
+2. Make a permanent access token (a system user with `whatsapp_business_messaging`). Set `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_ID` (the phone number id) on Railway.
+3. Create and get approved two message templates, language `en`:
+   - **`fursa_alert`**, category *Utility*, body: `Hello {{1}}, here is your Fursa Desk update: {{2}}. Open the app: {{3}}. You can switch these alerts off in Settings > My alerts.`
+   - **`fursa_code`**, category *Authentication*, with the *Copy code* button, body: `{{1}} is your Fursa Desk verification code.`
+   Other names can be set with `WHATSAPP_TEMPLATE_ALERT` and `WHATSAPP_TEMPLATE_CODE`.
+4. Without the token and the phone number id nothing is sent and the page says WhatsApp is not set up. Alerts then come by email.
+
+Known limits: Meta may judge "new matches" as *Marketing* (about 5 times the price) instead of *Utility*. There is no reply handling (a person removes their number in Settings). If many people block the number, Meta lowers its quality rating.
+
 ### Guided setup (profile questions)
 A new workspace's owner sees a box on the dashboard: **Tell Fursa Desk about you**. About 13 questions: who is applying, what the project does, where, registration, stage, traction, which kinds of opportunity (grants, competitions, accelerators, fellowships, awards, loans), sectors, useful size of funding, where they can apply, and what to leave out. The **server** writes the profile from the answers (no AI call, no cost), so the AI judges fit from a clear profile. The answers are kept and can be changed from **Settings > Answer questions**. **Not now** puts the box away. The profile text can still be edited by hand. Each workspace has its own answers.
 
@@ -203,7 +224,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Area | Routes |
 |---|---|
 | Sign-in | `POST /api/login`, `/api/logout`, `GET /api/me`, `POST /api/me/password`, `/api/session/lock`, `/api/session/activity` |
-| Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `GET/PUT /api/me/alerts`, `GET/PUT /api/setup`, `POST /api/setup/dismiss`, `/reset-owner`, `/limits`, `GET /api/platform/usage`, `GET/POST .../:id/payments` (platform admins only) |
+| Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `GET/PUT /api/me/alerts`, `POST /api/me/whatsapp`, `POST /api/me/whatsapp/verify`, `DELETE /api/me/whatsapp`, `GET/PUT /api/setup`, `POST /api/setup/dismiss`, `/reset-owner`, `/limits`, `GET /api/platform/usage`, `GET/POST .../:id/payments` (platform admins only) |
 | Getting started | `GET /api/onboarding` (the six steps, read from real data), `POST /api/me/guide` (`welcomeSeen`, `hidden`; each person's own) |
 | Opportunities | `GET, POST /api/opportunities`, `GET, PATCH, DELETE /api/opportunities/:id` |
 | Checklist and notes | `POST /api/opportunities/:id/checklist` or `/notes`, `PATCH, DELETE /api/checklist/:id` or `/api/notes/:id` |

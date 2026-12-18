@@ -29,17 +29,6 @@ module.exports=app=>{
   const list=await steps(req.org);
   res.json({steps:list,setupNeeded:await setup.needed(req.org),hidden:(await one('SELECT onboarding_hidden AS h FROM users WHERE id=$1 AND organization_id=$2',[req.user.id,req.org])).h});
  }));
- // personal: which emails this person gets
- app.get('/api/me/alerts',wrap(async(req,res)=>{
-  const u=await one('SELECT alerts_fit AS fit,alerts_deadlines AS deadlines FROM users WHERE id=$1 AND organization_id=$2',[req.user.id,req.org]);
-  res.json({...u,emailOn:require('../mail').ready()});
- }));
- app.put('/api/me/alerts',wrap(async(req,res)=>{
-  const {fit,deadlines}=req.body||{};
-  if(typeof fit!=='boolean'||typeof deadlines!=='boolean')return res.status(400).json({error:'fit and deadlines must each be true or false'});
-  await q('UPDATE users SET alerts_fit=$3,alerts_deadlines=$4 WHERE id=$1 AND organization_id=$2',[req.user.id,req.org,fit,deadlines]);
-  res.json({fit,deadlines});
- }));
  // personal: what this person has seen, and whether they hid the checklist
  app.post('/api/me/guide',wrap(async(req,res)=>{
   const {welcomeSeen,hidden}=req.body||{};

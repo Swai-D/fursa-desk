@@ -138,3 +138,14 @@ test('the guided setup answers and the profile written from them stay in their o
  assert.strictEqual((await a.get('api/setup')).data.dismissed,false,"B's Not now does not reach A");
  assert.strictEqual((await a.get('api/setup')).data.answers.organisation,'Sample: A Co');
 });
+
+test('WhatsApp numbers and codes stay with their own person in their own workspace',async()=>{
+ const aOwner=(await sql("SELECT id FROM users WHERE email=$1",[OWNER.email]))[0].id;
+ await sql("UPDATE users SET whatsapp_number='255712345678',whatsapp_verified_at=now() WHERE id=$1",[aOwner]);
+ await sql("INSERT INTO whatsapp_codes(organization_id,user_id,number,code_hash,expires_at) VALUES(1,$1,'255712345678','x',now()+interval '10 minutes')",[aOwner]);
+ const seen=(await b.get('api/me/alerts')).data.whatsapp;assert.deepStrictEqual([seen.verified,seen.number,seen.codeWaiting],[false,null,false],'B sees nothing of A');
+ assert.strictEqual((await b.post('api/me/whatsapp/verify',{code:'123456'})).status,400,"B cannot use A's waiting code");
+ assert.strictEqual((await b.call('DELETE','api/me/whatsapp')).status,200);
+ assert.strictEqual((await sql('SELECT whatsapp_number AS n FROM users WHERE id=$1',[aOwner]))[0].n,'255712345678',"B's removal does not reach A");
+ assert.strictEqual((await sql('SELECT count(*)::int AS n FROM whatsapp_codes WHERE user_id=$1',[aOwner]))[0].n,1);
+});

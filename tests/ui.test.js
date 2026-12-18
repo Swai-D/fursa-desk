@@ -648,13 +648,17 @@ test('the guided setup: a fresh owner is asked, answers a few questions, and the
 
 test('My alerts: a person switches their own emails off and the choice is kept (desktop and phone)',async()=>{
  for(const size of ['desktop','phone']){
-  await sql('UPDATE users SET alerts_fit=TRUE,alerts_deadlines=TRUE');
+  await sql("UPDATE users SET alerts_fit=TRUE,alerts_deadlines=TRUE,alert_channel='whatsapp'");
   const {page,errors,ctx}=await open('settings.html',size);
   const card=page.locator('#alerts');await card.waitFor();
   assert.match(await card.innerText(),/Email is not set up on this server yet/);
+  assert.match(await card.innerText(),/WhatsApp is not set up on this server yet/);
+  assert.strictEqual(await card.getByLabel('How to reach me').inputValue(),'whatsapp','WhatsApp is the default');
+  await card.getByLabel('How to reach me').selectOption('both');
   await card.getByLabel('New opportunities that fit me well').uncheck();
   await card.getByRole('button',{name:'Save my alerts'}).click();await toast(page,'Alerts saved');
   assert.deepStrictEqual((await sql('SELECT alerts_fit AS f,alerts_deadlines AS d FROM users WHERE email=$1',[OWNER.email]))[0],{f:false,d:true});
+  assert.strictEqual((await sql('SELECT alert_channel AS c FROM users WHERE email=$1',[OWNER.email]))[0].c,'both');
   await page.reload();assert.strictEqual(await page.getByLabel('New opportunities that fit me well').isChecked(),false);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'sideways scroll');
   assert.deepStrictEqual(errors,[]);await ctx.close();

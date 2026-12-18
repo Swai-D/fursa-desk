@@ -24,5 +24,6 @@
 - No inline `<script>` or `on…=` attributes: the content security policy blocks them.
 - A new API route needs a line in `tests/permissions.test.js`.
 - Email (`mail.js`, `alerts.js`): the key stays on the server and email is off without it. Every alert is written to `alert_log` so it is never sent twice, and goes only to people of the workspace the item belongs to. Never put an address in an error message or a log line.
+- WhatsApp (`whatsapp.js`, `routes/whatsapp.js`): only approved templates, only to a number the person confirmed with a code, every message written to `message_log` and held to the workspace limit and `PLATFORM_WHATSAPP_DAILY_MAX`. WhatsApp is the first channel and email the second. A phone number never goes into an error, a log line or a reply (only the masked form).
 - The guided setup (`setup.js`, `routes/setup.js`) writes the profile on the server from validated answers. The browser never sends the profile text for it. Any new choice list goes in `setup.js`, so the page and the check use the same list.
 - Getting-started steps (`routes/onboarding.js`) are computed from real data, never ticked by hand. A new owner-only step must also be added to the checklist test.

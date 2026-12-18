@@ -2,9 +2,9 @@
 // A missing key means no limit from the platform. The first workspace has none.
 const {one}=require('./db'),{fail}=require('./http');
 // the starting plan of a new customer workspace (checked against real Apify and AI prices before real use)
-const PLAN={maxSources:5,runsPerDay:2,postsPerSource:10,dailyUsd:0.5,monthlyUsd:8,draftsAtOnce:1};
-const RANGE={maxSources:[1,50,true],runsPerDay:[1,24,true],postsPerSource:[1,50,true],dailyUsd:[0.05,100,false],monthlyUsd:[0.05,2000,false],draftsAtOnce:[1,5,true]};
-const LABEL={maxSources:'Sources',runsPerDay:'Runs per day',postsPerSource:'Posts per source',dailyUsd:'AI limit per day',monthlyUsd:'AI limit per month',draftsAtOnce:'Drafts at once'};
+const PLAN={maxSources:5,runsPerDay:2,postsPerSource:10,dailyUsd:0.5,monthlyUsd:8,draftsAtOnce:1,whatsappPerDay:20};
+const RANGE={maxSources:[1,50,true],runsPerDay:[1,24,true],postsPerSource:[1,50,true],dailyUsd:[0.05,100,false],monthlyUsd:[0.05,2000,false],draftsAtOnce:[1,5,true],whatsappPerDay:[0,500,true]};
+const LABEL={maxSources:'Sources',runsPerDay:'Runs per day',postsPerSource:'Posts per source',dailyUsd:'AI limit per day',monthlyUsd:'AI limit per month',draftsAtOnce:'Drafts at once',whatsappPerDay:'WhatsApp messages per day'};
 // the most all workspaces together may spend on AI in one day; set on the server by Odessa Lab
 const ceiling=()=>{const v=Number(process.env.PLATFORM_DAILY_CAP_USD);return v>0?v:5};
 
