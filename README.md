@@ -165,6 +165,14 @@ Set `PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD` before the first start 
 - Every action is written to the customer's own audit log ("Odessa Lab") and to the platform log.
 - The database makes sure a platform admin can only exist in the platform workspace, and a customer workspace can never hold one.
 
+### Email alerts
+Every 15 minutes the server looks at each workspace that may work and emails its people about three things, once each:
+- **A new opportunity in the Inbox** with a fit score at or above the workspace's limit (Settings, default 70).
+- **A deadline in 7 days** and **a deadline in 1 day**, for opportunities in Reviewing or Applying.
+
+One email per person per round, with a link to each item. Each person switches their own alerts off under **Settings > My alerts**. Workspaces that are read-only, locked or switched off get nothing. A workspace causes at most 100 alerts in 24 hours. Opportunities already in the Inbox when alerts were first added are not announced.
+Emails go through [Resend](https://resend.com). Set `RESEND_API_KEY`, `EMAIL_FROM` (an address on a domain you verified in Resend) and `APP_URL` (the public address, for links). **Without the key and the sender address nothing is sent.** If the email service is down the alert is tried again next round. If a deadline date is edited after its alert, that alert is not sent again.
+
 ### Guided setup (profile questions)
 A new workspace's owner sees a box on the dashboard: **Tell Fursa Desk about you**. About 13 questions: who is applying, what the project does, where, registration, stage, traction, which kinds of opportunity (grants, competitions, accelerators, fellowships, awards, loans), sectors, useful size of funding, where they can apply, and what to leave out. The **server** writes the profile from the answers (no AI call, no cost), so the AI judges fit from a clear profile. The answers are kept and can be changed from **Settings > Answer questions**. **Not now** puts the box away. The profile text can still be edited by hand. Each workspace has its own answers.
 
@@ -195,7 +203,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Area | Routes |
 |---|---|
 | Sign-in | `POST /api/login`, `/api/logout`, `GET /api/me`, `POST /api/me/password`, `/api/session/lock`, `/api/session/activity` |
-| Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `GET/PUT /api/setup`, `POST /api/setup/dismiss`, `/reset-owner`, `/limits`, `GET /api/platform/usage`, `GET/POST .../:id/payments` (platform admins only) |
+| Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `GET/PUT /api/me/alerts`, `GET/PUT /api/setup`, `POST /api/setup/dismiss`, `/reset-owner`, `/limits`, `GET /api/platform/usage`, `GET/POST .../:id/payments` (platform admins only) |
 | Getting started | `GET /api/onboarding` (the six steps, read from real data), `POST /api/me/guide` (`welcomeSeen`, `hidden`; each person's own) |
 | Opportunities | `GET, POST /api/opportunities`, `GET, PATCH, DELETE /api/opportunities/:id` |
 | Checklist and notes | `POST /api/opportunities/:id/checklist` or `/notes`, `PATCH, DELETE /api/checklist/:id` or `/api/notes/:id` |

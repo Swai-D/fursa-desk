@@ -11,7 +11,8 @@ const DEFAULTS={
  intervalHours:24,    // 0 turns the automatic run off
  runsPerDay:4,        // limits what Apify can charge
  postsPerSource:10,
- maxAgeDays:14};
+ maxAgeDays:14,
+ alertMinFit:70};       // a new Inbox item with at least this fit score is announced by email
 const number=(label,min,max,whole=true)=>v=>{if(typeof v!=='number'||!(v>=min&&v<=max)||(whole&&!Number.isInteger(v)))fail(400,`${label} must be a ${whole?'whole ':''}number from ${min} to ${max}`);return v};
 function known(v){if(!Object.hasOwn(MODELS,v))fail(400,'Choose a model from the list');return v}
 function optional(v){return v===''?v:known(v)}
@@ -25,7 +26,8 @@ const RULES={
  intervalHours:number('Hours between runs',0,720),
  runsPerDay:number('Runs per day',1,24),
  postsPerSource:number('Posts per source',1,50),
- maxAgeDays:number('Days to look back',1,90)};
+ maxAgeDays:number('Days to look back',1,90),
+ alertMinFit:number('Fit score for an alert',0,100)};
 async function read(org){
  if(!Number.isInteger(org))throw new Error('Settings are read for one workspace.'); // a missing workspace must fail, not return defaults
  const row=await one("SELECT value FROM settings WHERE organization_id=$1 AND key='ingest'",[org]);

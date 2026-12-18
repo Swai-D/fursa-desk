@@ -20,6 +20,7 @@ const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const query=name=>new URLSearchParams(location.search).get(name)||'';
 
 // What the current page needs, as last read from the server.
+let ALERTS={fit:true,deadlines:true,emailOn:false};
 let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT,DRAFTS,ONBOARD,PLATFORM=[],USAGE=null;
 const canWrite=()=>ME.role!=='viewer';
 const mineOrOwner=userId=>canWrite()&&(ME.role==='owner'||userId===ME.id);
@@ -50,7 +51,7 @@ async function load(){
  if(page==='opportunity')ONE=await api('GET','api/opportunities/'+encodeURIComponent(query('id'))).catch(e=>{if([400,404].includes(e.status))return null;throw e});
  if(page==='opportunity'&&ONE){DRAFTS=await api('GET',`api/opportunities/${ONE.id}/drafts`);bringBack()}
  if(page==='dash'&&isOwner())ONBOARD=await api('GET','api/onboarding').catch(()=>null);
- if(page==='settings')[SETTINGS,SOURCES,COLLECT]=await Promise.all(['api/settings','api/sources','api/ingest'].map(u=>api('GET',u)));
+ if(page==='settings')[SETTINGS,SOURCES,COLLECT,ALERTS]=await Promise.all(['api/settings','api/sources','api/ingest','api/me/alerts'].map(u=>api('GET',u)));
  if(page==='docs')FILES=await api('GET','api/documents?library=1');
  if(page==='search')FOUND=query('q').trim()?await everything(query('q').trim()):[];
 }
@@ -427,13 +428,17 @@ function settings(){
 const models=s.models.map(m=>[m.id,m.label]);
  const hours=Object.entries({...HOURS,...(HOURS[s.intervalHours]?{}:{[s.intervalHours]:`Every ${s.intervalHours} hours`})});
  const form=`<form id="settings-form" novalidate><label class="form-label" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="6" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><div class="small text-muted mb-3"><p class="mb-1">The AI judges how well each opportunity fits this. A short profile gives vague scores. Include:</p><ul class="mb-2"><li>You: name, age, gender (some grants need it), citizenship</li><li>Company: what it builds, when it started, BRELA registration and tax (TIN) status</li><li>Where you are, your stage, your traction and team size</li><li>Sector, funding so far, and what you are looking for</li></ul>${isOwner()?'<button type="button" class="btn btn-sm btn-primary" id="setup-open"><i class="bx bx-list-check me-1"></i>Answer questions</button> <button type="button" class="btn btn-sm btn-light" id="profile-template"><i class="bx bx-edit me-1"></i>Use a template</button> <span>It adds lines with [brackets]. Replace each one, or delete the line.</span>':''}</div>
-  <div class="row">${select('intervalHours','Collect automatically',hours)}${num('runsPerDay','Most runs in a day','min="1" max="24"')}${select('model','Model that reads posts',models)}${select('backupModel','Backup for reading posts',[['','None (no backup)'],...models])}${select('draftModel','Model that writes drafts',models)}${select('backupDraftModel','Backup for drafts',[['','None (no backup)'],...models])}${num('postsPerSource','Posts per account or hashtag','min="1" max="50"')}${num('maxAgeDays','Look back (days)','min="1" max="90"')}${num('dailyCapUsd','Daily AI limit (US$)','min="0" max="100" step="0.1"')}</div>
+  <div class="row">${select('intervalHours','Collect automatically',hours)}${num('runsPerDay','Most runs in a day','min="1" max="24"')}${select('model','Model that reads posts',models)}${select('backupModel','Backup for reading posts',[['','None (no backup)'],...models])}${select('draftModel','Model that writes drafts',models)}${select('backupDraftModel','Backup for drafts',[['','None (no backup)'],...models])}${num('postsPerSource','Posts per account or hashtag','min="1" max="50"')}${num('maxAgeDays','Look back (days)','min="1" max="90"')}${num('dailyCapUsd','Daily AI limit (US$)','min="0" max="100" step="0.1"')}${num('alertMinFit','Email me new matches with fit of at least','min="0" max="100"')}</div>
   <p class="small text-muted">A backup is used only when the first model has no key or credit, or is not answering. Posts, your profile and ticked files then go to that provider instead (Claude: Anthropic, Gemini: Google). Use a Gemini key with billing turned on: Google may use content sent with a free key to improve its products. Prices are in <code>ingest/llm.js</code>.</p>
   ${planNote(s)}
   <p class="small text-muted">Apify charges for each post: at most ${s.runsPerDay} runs × ${plural(SOURCES.filter(x=>x.active).length,'watched source')} × ${s.postsPerSource} posts = ${s.runsPerDay*SOURCES.filter(x=>x.active).length*s.postsPerSource} posts a day.</p>
   ${isOwner()?'<button class="btn btn-primary">Save settings</button>':'<p class="text-muted mb-0">Only an owner can change these.</p>'}</form>`;
  return title('Settings','What to watch on Instagram, and how the AI reads it')+`<div class="row"><div class="col-xl-7"><div id="sources">${card('Watched on Instagram',`<p class="text-muted small">Public accounts and hashtags only.</p><ul class="list-group list-group-flush">${list}</ul>${add}`)}</div><div id="profile">${card('AI models',form)}</div></div>
-  <div class="col-xl-5" id="run">${card('Collection',`<div id="ingest-status">${collectStatus()}</div>`)}</div></div>`;
+  <div class="col-xl-5"><div id="run">${card('Collection',`<div id="ingest-status">${collectStatus()}</div>`)}</div>
+  <div id="alerts">${card('My alerts',`<p class="text-muted small">Emails to ${esc(ME.email)}. ${ALERTS.emailOn?'':'<b>Email is not set up on this server yet, so none are sent.</b> '}Only you choose these.</p>
+   <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="al-fit" ${ALERTS.fit?'checked':''}><label class="form-check-label" for="al-fit">New opportunities that fit me well</label></div>
+   <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="al-deadlines" ${ALERTS.deadlines?'checked':''}><label class="form-check-label" for="al-deadlines">Deadlines in 7 days and in 1 day</label></div>
+   <button type="button" class="btn btn-sm btn-primary" id="alerts-save">Save my alerts</button>`)}</div></div></div>`;
 }
 let poll;
 function wireStatus(){
@@ -450,6 +455,7 @@ function wireStatus(){
 const TEMPLATE='Founder: [name, age, gender if relevant, citizenship]\nCompany: [name, what it builds, year started]\nRegistration: [BRELA registered? how long, tax/TIN status]\nLocation: [city, country]\nStage: [idea / prototype / first customers / revenue]\nTraction: [users, customers, revenue range]\nTeam: [number of people, roles]\nSector: [e.g. fintech, agritech, education]\nFunding so far: [none / grants / investors]\nLooking for: [grants, competitions, accelerators, amounts]';
 function settingsWidgets(){
  wireStatus();
+ $('#alerts-save').onclick=()=>act(async()=>{ALERTS={...ALERTS,...await api('PUT','api/me/alerts',{fit:$('#al-fit').checked,deadlines:$('#al-deadlines').checked})}},'Alerts saved');
  if($('#setup-open'))$('#setup-open').onclick=setupGuide;
  if($('#profile-template'))$('#profile-template').onclick=()=>{
   const box=$('#s-profile'),old=box.value.trim();
@@ -469,7 +475,7 @@ function settingsWidgets(){
  $('#settings-form').onsubmit=e=>{
   e.preventDefault();
   const data=Object.fromEntries(new FormData(e.target));
-  for(const k of ['runsPerDay','intervalHours','postsPerSource','maxAgeDays','dailyCapUsd'])data[k]=data[k]===''?null:Number(data[k]);
+  for(const k of ['runsPerDay','intervalHours','postsPerSource','maxAgeDays','dailyCapUsd','alertMinFit'])data[k]=data[k]===''?null:Number(data[k]);
   act(()=>api('PUT','api/settings',data),'Settings saved');
  };
 }

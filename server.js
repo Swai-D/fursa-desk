@@ -104,8 +104,10 @@ async function start(){
  await platformAdmin();
  const server=app.listen(env.PORT||3000,()=>console.log('Fursa Desk running on port '+server.address().port));
  const runner=require('./ingest/run');runner.schedule();
+ const alerts=require('./alerts');alerts.schedule();
  process.on('SIGTERM',async()=>{
   const closed=new Promise(r=>server.close(r));
+  alerts.stop();
   await runner.stop(); // a Claude reply that is on its way is saved first
   await closed;await pool.end();process.exit(0);
  });
