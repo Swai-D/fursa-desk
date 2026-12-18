@@ -5,7 +5,7 @@ const test=require('node:test'),assert=require('node:assert'),fs=require('node:f
 const {startServer,sql}=require('./helpers');
 
 // every table that holds workspace data
-const TABLES=['users','sources','raw_posts','opportunities','checklist_items','notes','documents','drafts','audit_log','settings','ai_usage','ingest_runs','workspace_payments','alert_log'];
+const TABLES=['users','sources','raw_posts','opportunities','checklist_items','notes','documents','drafts','audit_log','settings','ai_usage','ingest_runs','workspace_payments','alert_log','whatsapp_codes','message_log'];
 const ROOT=path.join(__dirname,'..'),DIRS=['.','routes','ingest'];
 
 // a quoted string that uses one of the tables after FROM, JOIN, UPDATE, INTO or DELETE FROM

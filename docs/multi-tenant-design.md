@@ -1,6 +1,6 @@
 # Multi-tenant design (plan only, nothing built)
 
-Status: **decisions answered in section 9. M1 (workspaces and isolation) is merged. M2 (Odessa Lab page, plan states, payments, draft legal pages) and M3 (limits and cost) are merged. M4 (guided setup) is merged. M5 (email alerts) is built in its own pull request.** This PR changes no code.
+Status: **decisions answered in section 9. M1 (workspaces and isolation) is merged. M2 (Odessa Lab page, plan states, payments, draft legal pages) and M3 (limits and cost) are merged. M4 (guided setup) is merged. M5 (email alerts) is merged. M6 (WhatsApp alerts) is built in its own pull request.** This PR changes no code.
 
 ## 1. What multi-tenant means here
 One Fursa Desk, many customers. Each customer has a **workspace** (an organisation). People in one workspace must never see, change or spend money on anything in another workspace. Odessa Lab runs all workspaces and holds the Apify, Anthropic and Gemini keys.

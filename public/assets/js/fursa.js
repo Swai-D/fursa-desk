@@ -190,9 +190,9 @@ function platformWidgets(){
  });
  el.querySelectorAll('[data-ws-limits]').forEach(x=>x.onclick=()=>{const w=named(x.dataset.wsLimits),l=w.limits||{};
   dialog(`Limits for ${esc(w.name)}`,'<p class="small text-muted">What this workspace may use. Its owner can only go lower. Empty means no limit from you.</p>'
-   +[['maxSources','Sources','1','50','1'],['runsPerDay','Runs per day','1','24','1'],['postsPerSource','Posts per source','1','50','1'],['dailyUsd','AI limit per day (US$)','0.05','100','0.01'],['monthlyUsd','AI limit per month (US$)','0.05','2000','0.01'],['draftsAtOnce','Drafts at once','1','5','1']]
+   +[['maxSources','Sources','1','50','1'],['runsPerDay','Runs per day','1','24','1'],['postsPerSource','Posts per source','1','50','1'],['dailyUsd','AI limit per day (US$)','0.05','100','0.01'],['monthlyUsd','AI limit per month (US$)','0.05','2000','0.01'],['draftsAtOnce','Drafts at once','1','5','1'],['whatsappPerDay','WhatsApp messages per day','0','500','1']]
     .map(([k,t,min,max,step])=>field(k,t,'number',`min="${min}" max="${max}" step="${step}"`,l[k]??'')).join(''),'Save limits',async d=>{
-   const body={};for(const k of ['maxSources','runsPerDay','postsPerSource','dailyUsd','monthlyUsd','draftsAtOnce']){const v=String(d.get(k)||'').trim();if(v!=='')body[k]=+v;else if(l[k]!==undefined)body[k]=null}
+   const body={};for(const k of ['maxSources','runsPerDay','postsPerSource','dailyUsd','monthlyUsd','draftsAtOnce','whatsappPerDay']){const v=String(d.get(k)||'').trim();if(v!=='')body[k]=+v;else if(l[k]!==undefined)body[k]=null}
    await api('POST',`api/platform/workspaces/${w.id}/limits`,body);await refresh();toast('Limits saved');
   });
  });
@@ -435,10 +435,7 @@ const models=s.models.map(m=>[m.id,m.label]);
   ${isOwner()?'<button class="btn btn-primary">Save settings</button>':'<p class="text-muted mb-0">Only an owner can change these.</p>'}</form>`;
  return title('Settings','What to watch on Instagram, and how the AI reads it')+`<div class="row"><div class="col-xl-7"><div id="sources">${card('Watched on Instagram',`<p class="text-muted small">Public accounts and hashtags only.</p><ul class="list-group list-group-flush">${list}</ul>${add}`)}</div><div id="profile">${card('AI models',form)}</div></div>
   <div class="col-xl-5"><div id="run">${card('Collection',`<div id="ingest-status">${collectStatus()}</div>`)}</div>
-  <div id="alerts">${card('My alerts',`<p class="text-muted small">Emails to ${esc(ME.email)}. ${ALERTS.emailOn?'':'<b>Email is not set up on this server yet, so none are sent.</b> '}Only you choose these.</p>
-   <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="al-fit" ${ALERTS.fit?'checked':''}><label class="form-check-label" for="al-fit">New opportunities that fit me well</label></div>
-   <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="al-deadlines" ${ALERTS.deadlines?'checked':''}><label class="form-check-label" for="al-deadlines">Deadlines in 7 days and in 1 day</label></div>
-   <button type="button" class="btn btn-sm btn-primary" id="alerts-save">Save my alerts</button>`)}</div></div></div>`;
+  <div id="alerts">${alertsCard()}</div></div></div>`;
 }
 let poll;
 function wireStatus(){
@@ -453,9 +450,26 @@ function wireStatus(){
  },3000);
 }
 const TEMPLATE='Founder: [name, age, gender if relevant, citizenship]\nCompany: [name, what it builds, year started]\nRegistration: [BRELA registered? how long, tax/TIN status]\nLocation: [city, country]\nStage: [idea / prototype / first customers / revenue]\nTraction: [users, customers, revenue range]\nTeam: [number of people, roles]\nSector: [e.g. fintech, agritech, education]\nFunding so far: [none / grants / investors]\nLooking for: [grants, competitions, accelerators, amounts]';
+// How this person is told: WhatsApp first (their number is checked with a code), email second.
+function alertsCard(){
+ const w=ALERTS.whatsapp||{},ch=ALERTS.channel||'whatsapp';
+ const wa=!w.configured?'<p class="small text-muted mb-3"><b>WhatsApp is not set up on this server yet.</b> Your alerts come by email.</p>'
+  :w.verified?`<p class="mb-3"><i class="bx bxl-whatsapp text-success me-1" aria-hidden="true"></i>WhatsApp: <b>${esc(w.number)}</b> <button type="button" class="btn btn-sm btn-light ms-2" id="wa-remove">Remove</button></p>`
+  :w.codeWaiting?`<div class="mb-3"><label class="form-label" for="wa-code">Type the 6-digit code we sent to your WhatsApp</label><div class="input-group"><input class="form-control" id="wa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"><button type="button" class="btn btn-primary" id="wa-verify">Confirm</button></div><div class="form-text">The code works for 10 minutes. <button type="button" class="btn btn-link p-0 align-baseline" id="wa-again">Use another number or send again</button></div></div>`
+  :`<div class="mb-3"><label class="form-label" for="wa-number">Your WhatsApp number</label><div class="input-group"><input class="form-control" id="wa-number" type="tel" placeholder="+255 712 345 678" autocomplete="tel"><button type="button" class="btn btn-primary" id="wa-send">Send code</button></div><div class="form-text">Write it with the country code. We send one code to check that it is your number.</div></div>`;
+ return card('My alerts',`<p class="text-muted small">Only you choose these. You are told when something new fits you, and when a deadline is close.</p>${wa}
+  <label class="form-label" for="al-channel">How to reach me</label><select class="form-select" id="al-channel">${[['whatsapp','WhatsApp first, email if WhatsApp is not possible'],['both','WhatsApp and email'],['email','Email only']].map(([v,t])=>`<option value="${v}" ${v===ch?'selected':''}>${t}</option>`).join('')}</select>
+  <div class="form-text mb-3">Email goes to ${esc(ME.email)}.${ALERTS.emailOn?'':' <b>Email is not set up on this server yet.</b>'}</div>
+  <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="al-fit" ${ALERTS.fit?'checked':''}><label class="form-check-label" for="al-fit">New opportunities that fit me well</label></div>
+  <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="al-deadlines" ${ALERTS.deadlines?'checked':''}><label class="form-check-label" for="al-deadlines">Deadlines in 7 days and in 1 day</label></div>
+  <button type="button" class="btn btn-sm btn-primary" id="alerts-save">Save my alerts</button>`);
+}
 function settingsWidgets(){
  wireStatus();
- $('#alerts-save').onclick=()=>act(async()=>{ALERTS={...ALERTS,...await api('PUT','api/me/alerts',{fit:$('#al-fit').checked,deadlines:$('#al-deadlines').checked})}},'Alerts saved');
+ $('#alerts-save').onclick=()=>act(async()=>{ALERTS=await api('PUT','api/me/alerts',{fit:$('#al-fit').checked,deadlines:$('#al-deadlines').checked,channel:$('#al-channel').value})},'Alerts saved');
+ if($('#wa-send'))$('#wa-send').onclick=()=>act(async()=>{await api('POST','api/me/whatsapp',{number:$('#wa-number').value});await refresh()},'Code sent to your WhatsApp','info');
+ if($('#wa-verify'))$('#wa-verify').onclick=()=>act(async()=>{await api('POST','api/me/whatsapp/verify',{code:$('#wa-code').value});await refresh()},'WhatsApp number confirmed');
+ for(const id of ['#wa-remove','#wa-again'])if($(id))$(id).onclick=()=>act(async()=>{await api('DELETE','api/me/whatsapp');await refresh()},'WhatsApp number removed','info');
  if($('#setup-open'))$('#setup-open').onclick=setupGuide;
  if($('#profile-template'))$('#profile-template').onclick=()=>{
   const box=$('#s-profile'),old=box.value.trim();
