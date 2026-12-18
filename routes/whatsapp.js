@@ -2,7 +2,7 @@
 // so nobody can make Fursa Desk message someone else's phone.
 const crypto=require('node:crypto');
 const {one,q,tx}=require('../db'),{wrap,fail}=require('../http'),audit=require('../audit'),limits=require('../limits'),whatsapp=require('../whatsapp');
-const CODES_PER_HOUR=3,CODES_PER_DAY=10,TRIES=5,MINUTES=10;
+const CODES_PER_HOUR=3,CODES_PER_DAY=10,CODES_PER_NUMBER=2,TRIES=5,MINUTES=10;
 const hash=(code,userId)=>crypto.createHash('sha256').update(`${code}:${userId}:${process.env.JWT_SECRET}`).digest('hex');
 
 // what the settings page needs, never the full number
@@ -25,23 +25,27 @@ module.exports=app=>{
  // step 1: send a code to the number
  app.post('/api/me/whatsapp',wrap(async(req,res)=>{
   if(!whatsapp.ready())fail(503,'WhatsApp is not set up on this server yet. Alerts come by email.');
-  const number=whatsapp.normalise(req.body?.number),plan=await limits.of(req.org),code=String(crypto.randomInt(100000,1000000));
-  const id=await tx(async run=>{
+  const number=whatsapp.normalise(req.body?.number),plan=await limits.of(req.org),code=String(crypto.randomInt(100000,1000000)),fingerprint=whatsapp.fingerprint(number);
+  const {id}=await tx(async run=>{
    await run('SELECT pg_advisory_xact_lock(6,1)'); // counted and logged one at a time
    const n=async(sql,args)=>+((await run(sql,args))[0].n);
    if(await n("SELECT count(*) AS n FROM message_log WHERE organization_id=$1 AND user_id=$2 AND kind='code' AND created_at>=now()-interval '1 hour'",[req.org,req.user.id])>=CODES_PER_HOUR)fail(429,'Too many codes. Try again in an hour.');
    if(await n("SELECT count(*) AS n FROM message_log WHERE organization_id=$1 AND user_id=$2 AND kind='code' AND created_at>=now()-interval '24 hours'",[req.org,req.user.id])>=CODES_PER_DAY)fail(429,'Too many codes today. Try again tomorrow.');
-   if(await n("SELECT count(*) AS n FROM message_log WHERE organization_id=$1 AND created_at>=now()-interval '24 hours'",[req.org])>=(plan.whatsappPerDay??Infinity)
-    ||await n("SELECT count(*) AS n FROM message_log /* global: the WhatsApp total counts every workspace together */ WHERE created_at>=now()-interval '24 hours'")>=whatsapp.dailyMax())fail(429,'WhatsApp is at its limit for today. Alerts come by email, try again tomorrow.');
+   // one number cannot be flooded with codes, whoever asks (the same number in any workspace)
+   if(await n("SELECT count(*) AS n FROM message_log /* global: codes to one number are limited across every workspace */ WHERE kind='code' AND number_hash=$1 AND created_at>=now()-interval '24 hours'",[fingerprint])>=CODES_PER_NUMBER)fail(429,'Too many codes were sent to that number today. Try again tomorrow.');
+   const claimed=await whatsapp.claim(run,{org:req.org,userId:req.user.id,kind:'code',cap:plan.whatsappPerDay??Infinity,numberHash:fingerprint});
+   if(!claimed)fail(429,'WhatsApp is at its limit for today. Alerts come by email, try again tomorrow.');
    await run('DELETE FROM whatsapp_codes WHERE organization_id=$1 AND user_id=$2',[req.org,req.user.id]);
    const [row]=await run("INSERT INTO whatsapp_codes(organization_id,user_id,number,code_hash,expires_at) VALUES($1,$2,$3,$4,now()+make_interval(mins=>$5)) RETURNING id",[req.org,req.user.id,number,hash(code,req.user.id),MINUTES]);
-   await run("INSERT INTO message_log(organization_id,user_id,channel,kind) VALUES($1,$2,'whatsapp','code')",[req.org,req.user.id]);
-   return row.id;
+   return {id:row.id};
   });
   try{await whatsapp.sendCode(number,code)}
   catch(e){
    console.error('WhatsApp code failed:',e.message);
+   // no answer in time: it may still arrive, so the code and its count stay. A refusal frees both.
+   if(whatsapp.timedOut(e))return res.json({sent:true,minutes:MINUTES,slow:true});
    await q('DELETE FROM whatsapp_codes WHERE id=$1 AND organization_id=$2',[id,req.org]);
+   // the count stays, so a person cannot keep asking with numbers that fail
    fail(502,'WhatsApp could not send the code. Check the number, and that it uses WhatsApp, then try again.');
   }
   res.json({sent:true,minutes:MINUTES});

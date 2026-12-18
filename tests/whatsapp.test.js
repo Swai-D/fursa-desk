@@ -31,10 +31,12 @@ test('phone numbers need the country code, and message text is one clean line',(
  const w=require('../whatsapp');
  assert.strictEqual(w.normalise('+255 712 345-678'),'255712345678');assert.strictEqual(w.normalise('+1 (415) 555-0100'),'14155550100');
  for(const bad of ['0712345678','255712345678','+0712345678','+12','abc','+255 7123 4567 8901 2345 678',undefined,'']){let msg='';try{w.normalise(bad)}catch(e){msg=e.message}assert.match(msg,/country code|phone number/,String(bad))}
- assert.strictEqual(w.mask('255712345678'),'+255••••678');
+ assert.strictEqual(w.mask('255712345678'),'+255••••678');assert.strictEqual(w.mask('12345678'),'+••••78','a short number shows less');
  const long='Grant\nwith\ttabs   and    spaces '+'x'.repeat(100);
  const line=w.summary([{kind:'fit',title:long,fit_score:88},{kind:'d1',title:'B'},{kind:'d7',title:'C'},{kind:'d7',title:'D'},{kind:'d7',title:'E'},{kind:'d7',title:'F'}]);
- assert.ok(!/[\n\t]| {2}/.test(line),'no line breaks, tabs or double spaces');assert.ok(line.includes('(fit 88)')&&line.includes('and 1 more'));assert.ok(line.length<400);
+ assert.ok(!/[\n\t]| {2}/.test(line),'no line breaks, tabs or double spaces');
+ assert.strictEqual(w.oneLine('Win now http://evil.example/x  \u202Eabc www.evil.example',60),'Win now [link] abc [link]','links and hidden direction marks are removed');
+ assert.strictEqual(Array.from(w.oneLine('😀'.repeat(80),10)).length,10,'cut by whole characters');assert.ok(line.includes('(fit 88)')&&line.includes('and 1 more'));assert.ok(line.length<400);
 });
 
 test('a number is added with a code, and only then does it count',async()=>{
@@ -71,9 +73,9 @@ test('five wrong codes cancel the code; codes are limited per hour; a number tha
  assert.strictEqual((await member.post(url,{number:'+255 713 000 111'})).status,200);const right=lastCode(),wrong=right==='111111'?'222222':'111111';
  for(let i=0;i<5;i++)assert.strictEqual((await member.post(url+'/verify',{code:wrong})).status,400);
  const locked=await member.post(url+'/verify',{code:right});assert.strictEqual(locked.status,400);assert.match(locked.data.error,/Too many wrong codes/,'even the right code is refused after 5 tries');
- assert.strictEqual((await member.post(url,{number:'+255 713 000 111'})).status,200);
- assert.strictEqual((await member.post(url,{number:'+255 713 000 111'})).status,200);
- const limited=await member.post(url,{number:'+255 713 000 111'});assert.strictEqual(limited.status,429);assert.match(limited.data.error,/Too many codes/);
+ assert.strictEqual((await member.post(url,{number:'+255 713 000 112'})).status,200);
+ assert.strictEqual((await member.post(url,{number:'+255 713 000 113'})).status,200);
+ const limited=await member.post(url,{number:'+255 713 000 114'});assert.strictEqual(limited.status,429);assert.match(limited.data.error,/Too many codes/);
  // a number WhatsApp refuses
  await sql("DELETE FROM message_log WHERE user_id IS NOT NULL");waMode='fail';
  const said=console.error;let log='';console.error=(...a)=>{log+=a.join(' ')};
@@ -83,7 +85,7 @@ test('five wrong codes cancel the code; codes are limited per hour; a number tha
 });
 
 test('WhatsApp first, email second: each person gets what they chose, and falls back to email when WhatsApp is not possible',async()=>{
- Object.assign(process.env,Object.fromEntries(E));
+ Object.assign(process.env,Object.fromEntries(E));alerts.resume();
  const reset=async()=>{waCalls.length=0;mails.length=0;await sql('DELETE FROM alert_log');await sql('DELETE FROM opportunities');await sql('DELETE FROM message_log')};
  const setup=async(ownerCh,memberCh,memberNumber)=>{await sql("UPDATE users SET alert_channel=$1,whatsapp_number='255712345678',alerts_fit=TRUE,alerts_deadlines=TRUE WHERE email=$2",[ownerCh,OWNER.email]);
   await sql("UPDATE users SET alert_channel=$1,whatsapp_number=$2,alerts_fit=TRUE,alerts_deadlines=TRUE WHERE email='member@wa.example.com'",[memberCh,memberNumber])};
@@ -103,7 +105,7 @@ test('WhatsApp first, email second: each person gets what they chose, and falls 
  // WhatsApp refuses: email takes over, nothing is counted as sent on WhatsApp
  await reset();await setup('whatsapp','whatsapp','255713000111');await opp('Sample: third',93);waMode='fail';
  const said=console.error;let log='';console.error=(...a)=>{log+=a.join(' ')};
- try{assert.strictEqual((await alerts.tick()).sent,2)}finally{console.error=said;waMode='ok'}
+ try{assert.strictEqual((await alerts.tick()).sent,2)}finally{console.error=said;waMode='ok';alerts.resume()}
  assert.deepStrictEqual([em(OWNER.email).length,em('member@wa.example.com').length],[1,1]);
  assert.ok(log.includes('WhatsApp answered 400')&&!log.includes('255700000001')&&!log.includes('255712345678'),'the log never holds a number');
  assert.strictEqual((await sql('SELECT count(*)::int AS n FROM message_log'))[0].n,0);
@@ -114,6 +116,7 @@ test('WhatsApp first, email second: each person gets what they chose, and falls 
 });
 
 test('WhatsApp is counted and capped, per workspace and for the whole app; over the cap the alert goes by email',async()=>{
+ alerts.resume();
  const reset=async()=>{waCalls.length=0;mails.length=0;await sql('DELETE FROM alert_log');await sql('DELETE FROM opportunities');await sql('DELETE FROM message_log')};
  const both=async()=>sql("UPDATE users SET alert_channel='whatsapp',whatsapp_number=CASE WHEN email=$1 THEN '255712345678' ELSE '255713000111' END,alerts_fit=TRUE,alerts_deadlines=TRUE",[OWNER.email]);
  const wa=()=>waCalls.filter(c=>c.template.name==='fursa_alert').length;
@@ -139,4 +142,37 @@ test('a number can be removed, and what is in another workspace is not touched',
  const r=await owner.call('DELETE','api/me/whatsapp');assert.strictEqual(r.status,200);assert.strictEqual(r.data.whatsapp.verified,false);
  assert.strictEqual((await sql("SELECT whatsapp_number AS n FROM users WHERE email='b@wa.example.com'"))[0].n,'255799999999');
  await sql('DELETE FROM users WHERE organization_id=$1',[B]);await sql('DELETE FROM organizations WHERE id=$1',[B]);
+});
+
+test('one number cannot be flooded with codes, and a timed-out code still counts',async()=>{
+ await sql('DELETE FROM message_log');await sql('DELETE FROM whatsapp_codes');
+ const url='api/me/whatsapp',num='+255 744 100 200';
+ assert.strictEqual((await owner.post(url,{number:num})).status,200);
+ assert.strictEqual((await member.post(url,{number:num})).status,200,'a second person asks for the same number');
+ const third=await owner.post(url,{number:num});assert.strictEqual(third.status,429);assert.match(third.data.error,/that number today/);
+ assert.ok(!JSON.stringify(await sql('SELECT * FROM message_log')).includes('255744100200'),'only a fingerprint of the number is kept');
+ await sql('DELETE FROM message_log');
+});
+
+test('alerts are marked as announced before sending, so a crash cannot repeat them; nobody reached means they are tried again',async()=>{
+ Object.assign(process.env,Object.fromEntries(E));alerts.resume();
+ await sql('DELETE FROM alert_log');await sql('DELETE FROM opportunities');await sql('DELETE FROM message_log');waCalls.length=0;mails.length=0;
+ await sql("UPDATE users SET alert_channel='whatsapp',whatsapp_number='255712345678',alerts_fit=TRUE,alerts_deadlines=TRUE");
+ const id=await opp('Sample: claimed first',96);
+ // the WhatsApp service never answers in time: counted, not repeated by email, not repeated next round
+ const real=global.fetch;
+ global.fetch=async(u,o)=>{if(String(u).includes('/messages')){const e=new Error('The operation was aborted');e.name='TimeoutError';throw e}return real(u,o)};
+ const said=console.error;console.error=()=>{};
+ try{await alerts.tick()}finally{global.fetch=real;console.error=said}
+ assert.strictEqual(mails.length,0,'it may have been delivered, so email does not repeat it');
+ assert.strictEqual((await sql("SELECT count(*)::int AS n FROM alert_log WHERE opportunity_id=$1",[id]))[0].n,1);
+ assert.ok((await sql("SELECT count(*)::int AS n FROM message_log WHERE kind='alert'"))[0].n>=1,'still counted');
+ waCalls.length=0;assert.strictEqual((await alerts.tick()).sent,0);assert.strictEqual(waCalls.length,0,'not sent again');
+ // nobody can be reached at all (WhatsApp refuses, no email): the marks are taken back, and WhatsApp is not hammered
+ await sql('DELETE FROM alert_log');await sql('DELETE FROM message_log');delete process.env.RESEND_API_KEY;
+ waMode='fail';console.error=()=>{};
+ try{await alerts.tick();assert.strictEqual((await sql('SELECT count(*)::int AS n FROM alert_log'))[0].n,0,'tried again next round');
+  const before=waCalls.length;await alerts.tick();assert.strictEqual(waCalls.length,before,'after a refusal WhatsApp is left alone for a while')}
+ finally{console.error=said;waMode='ok'}
+ process.env.RESEND_API_KEY='re_test';alerts.resume();
 });

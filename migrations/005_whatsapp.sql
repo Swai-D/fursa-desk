@@ -27,10 +27,12 @@ CREATE TABLE IF NOT EXISTS message_log(
  user_id INT,
  channel TEXT NOT NULL CHECK (channel IN ('whatsapp')),
  kind TEXT NOT NULL CHECK (kind IN ('alert','code')),
+ number_hash TEXT, -- for codes: a fingerprint of the number, to limit codes to one number (never the number itself)
  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
  FOREIGN KEY (organization_id,user_id) REFERENCES users(organization_id,id) ON DELETE SET NULL (user_id));
 CREATE INDEX IF NOT EXISTS message_log_org_time ON message_log(organization_id,created_at);
 CREATE INDEX IF NOT EXISTS message_log_time ON message_log(created_at);
+CREATE INDEX IF NOT EXISTS message_log_number ON message_log(number_hash,created_at) WHERE number_hash IS NOT NULL;
 
 -- Customer workspaces that already have the plan get the WhatsApp limit too (same number as PLAN in limits.js).
 UPDATE organizations SET limits=limits||'{"whatsappPerDay":20}'::jsonb

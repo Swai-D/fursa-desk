@@ -179,9 +179,9 @@ Most people in Tanzania already use WhatsApp, so alerts go there first. Each per
 - **WhatsApp and email**, or
 - **Email only**.
 
-To use WhatsApp a person types their number with the country code, gets a 6-digit code on WhatsApp, and types it back. Only then is the number saved (so nobody can make the app message someone else). A code works for 10 minutes and 5 tries. At most 3 codes an hour and 10 a day per person. The page only ever shows the number masked, and **Remove** deletes it.
+To use WhatsApp a person types their number with the country code, gets a 6-digit code on WhatsApp, and types it back. Only then is the number saved (so nobody can make the app message someone else). A code works for 10 minutes and 5 tries. At most 3 codes an hour and 10 a day per person. At most 2 codes a day to the same number (across all workspaces), and codes may use only 75% of the daily limit so they cannot eat the alert budget. The page only ever shows the number masked, and **Remove** deletes it.
 
-WhatsApp messages are charged **per message** by Meta (about US$ 0.004 for a utility message in Tanzania, according to a third-party price list; check Meta's rate card). So every message is counted in `message_log` and limited: **each workspace** has "WhatsApp messages per day" on the Limits button (starting plan: 20), and **the whole app** has `PLATFORM_WHATSAPP_DAILY_MAX` (default 300). Over a limit, the alert goes by email.
+WhatsApp messages are charged **per message** by Meta (about US$ 0.004 for a utility message in Tanzania, according to a third-party price list; check Meta's rate card). So every message is counted in `message_log` and limited: **each workspace** has "WhatsApp messages per day" on the Limits button (starting plan: 20), and **the whole app** has `PLATFORM_WHATSAPP_DAILY_MAX` (default 300). Over a limit, the alert goes by email. Every message is counted *before* it is sent, so a crash cannot make it go twice. If WhatsApp does not answer in time, it counts as sent (it may have arrived). If WhatsApp refuses, WhatsApp is left alone for 30 minutes; if nobody could be reached, the alert is tried again in the next round.
 
 **Set up (Odessa Lab, once):**
 1. In Meta Business Suite, make a WhatsApp Business account and add a phone number. Business verification is needed for real volume.
