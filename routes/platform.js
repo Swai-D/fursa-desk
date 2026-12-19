@@ -12,7 +12,7 @@ const tempPassword=()=>Array.from(crypto.randomBytes(14),b=>ALPHABET[b%ALPHABET.
 const days=(v,label,max=90)=>{if(!Number.isInteger(v)||v<1||v>max)fail(400,`${label} must be a whole number from 1 to ${max}`);return v};
 
 const LIST=`/* global: a platform admin sees counts and dates for each workspace, never its rows */
- SELECT g.id,g.name,g.status,g.trial_ends_at,g.paid_until,g.created_at,g.limits,
+ SELECT g.id,g.name,g.status,g.signup,g.trial_ends_at,g.paid_until,g.created_at,g.limits,
   (SELECT coalesce(sum(a.cost_usd),0)::float FROM ai_usage a WHERE a.organization_id=g.id AND (a.created_at AT TIME ZONE 'Africa/Dar_es_Salaam')::date=(now() AT TIME ZONE 'Africa/Dar_es_Salaam')::date) AS spent_today_usd,
   (SELECT coalesce(sum(a.cost_usd),0)::float FROM ai_usage a WHERE a.organization_id=g.id AND date_trunc('month',a.created_at AT TIME ZONE 'Africa/Dar_es_Salaam')=date_trunc('month',now() AT TIME ZONE 'Africa/Dar_es_Salaam')) AS spent_month_usd,
   (SELECT count(*)::int FROM users u WHERE u.organization_id=g.id AND u.active) AS people,

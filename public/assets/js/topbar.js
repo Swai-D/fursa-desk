@@ -13,6 +13,7 @@ document.getElementById('page-topbar').innerHTML = `
   </div>
   <div class="d-flex align-items-center">
     <a href="search.html" class="btn header-item us-mob align-items-center" aria-label="Search"><i class="bx bx-search-alt font-size-20"></i></a>
+    <a href="help.html" class="btn header-item" aria-label="Help" title="Help"><i class="bx bx-help-circle font-size-22 align-middle"></i></a>
     <div class="dropdown d-inline-block">
       <button type="button" class="btn header-item position-relative" data-bs-toggle="dropdown" aria-label="Reminders" id="bell"><i class="bx bx-bell font-size-22 align-middle"></i><span class="badge bg-danger rounded-pill fd-bell-count" id="bell-count" hidden></span></button>
       <div class="dropdown-menu dropdown-menu-end fd-bell-menu"><h6 class="dropdown-header">Deadline reminders</h6><div id="bell-list"><div class="px-3 py-2 text-muted small">Loading…</div></div></div>

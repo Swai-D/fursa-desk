@@ -137,7 +137,7 @@ function welcome(){
  const [what,next]=WELCOME[ME.role]||WELCOME.viewer;
  // shown once: it counts as seen the moment it appears
  api('POST','api/me/guide',{welcomeSeen:true}).catch(e=>console.warn(e.message));ME.seenWelcome=true;
- dialog(`Welcome, ${esc(ME.name.split(' ')[0])}`,`<p>Fursa Desk finds funding and competition announcements, helps you decide which to chase, and keeps every application in one place.</p><p>You are <b>${esc({owner:'an owner',member:'a member',viewer:'a viewer'}[ME.role]||ME.role)}</b>. ${esc(what)}</p><p class="mb-2"><b>How it works</b></p><ol class="mb-3"><li>Posts are collected into your <b>Inbox</b>.</li><li>You add the good ones to the <b>pipeline</b> and work through the stages.</li><li>The AI can draft an application. <b>You</b> read it and submit it yourself.</li></ol><p class="mb-0">${esc(next)}</p>`,'Got it',async()=>{});
+ dialog(`Welcome, ${esc(ME.name.split(' ')[0])}`,`<p>Fursa Desk finds funding and competition announcements, helps you decide which to chase, and keeps every application in one place.</p><p>You are <b>${esc({owner:'an owner',member:'a member',viewer:'a viewer'}[ME.role]||ME.role)}</b>. ${esc(what)}</p><p class="mb-2"><b>How it works</b></p><ol class="mb-3"><li>Posts are collected into your <b>Inbox</b>.</li><li>You add the good ones to the <b>pipeline</b> and work through the stages.</li><li>The AI can draft an application. <b>You</b> read it and submit it yourself.</li></ol><p class="mb-2">${esc(next)}</p><p class="mb-0 text-muted">Need a hand? The <b>?</b> in the top bar opens <a href="help.html">Help</a>.</p>`,'Got it',async()=>{});
 }
 // The plan, in words: a warning only when something needs doing.
 const DAYFMT=d=>d?new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Africa/Dar_es_Salaam'}):'-';
@@ -164,7 +164,7 @@ function keysCard(){
 }
 function platform(){
  const badge=s=>{const [t,c]=STATE[s]||[s,'secondary'];return `<span class="badge bg-${c}-subtle text-${c}">${t}</span>`};
- const row=w=>`<tr><td><div class="fw-semibold">${esc(w.name)}</div><div class="small text-muted">${w.owners.map(o=>esc(o.email)).join(', ')}</div></td>
+ const row=w=>`<tr><td><div class="fw-semibold">${esc(w.name)}${w.signup==='self'?' <span class="badge bg-info-subtle text-info ms-1">Self sign-up</span>':''}</div><div class="small text-muted">${w.owners.map(o=>esc(o.email)).join(', ')}</div></td>
   <td>${badge(w.state)}</td><td>${DAYFMT(w.paid_until||w.trial_ends_at)}<div class="small text-muted">${w.paid_until?'paid until':w.trial_ends_at?'trial ends':'no end date'}</div></td>
   <td>${w.people}</td><td>${w.opportunities}</td><td>$${w.spent_today_usd.toFixed(2)}<div class="small text-muted">$${w.spent_month_usd.toFixed(2)} this month</div></td><td>${w.last_active?DAYFMT(w.last_active):'Never'}</td>
   <td class="text-end text-nowrap"><button type="button" class="btn btn-sm btn-light" data-ws-pay="${w.id}">Payment</button>

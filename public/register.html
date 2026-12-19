@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Create your workspace | Fursa Desk</title>
+<meta name="description" content="Open a Fursa Desk workspace and use everything free for 14 days. No card needed.">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="shortcut icon" href="assets/images/favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="assets/css/welcome.css" rel="stylesheet">
+</head>
+<body class="wl" data-page="register">
+<a class="wl-skip" href="#main">Skip to the form</a>
+<header class="wl-wrap"><nav class="wl-nav" aria-label="Main">
+<a class="wl-brand" href="welcome.html"><img src="assets/images/logo-sm.svg" alt="">Fursa Desk</a>
+<div class="wl-links"><a href="welcome.html#how">How it works</a><a href="welcome.html#pricing">Pricing</a><a href="help.html">Help</a></div>
+<a class="wl-btn wl-btn-quiet" href="login.html" data-guest>Sign in</a><a class="wl-btn wl-btn-main" href="register.html" data-guest>Start 14 days free</a>
+<a class="wl-btn wl-btn-main" href="index.html" data-member hidden>Open your dashboard</a>
+</nav></header>
+<main id="main" class="wl-wrap wl-reg">
+<div>
+<h1>Start your 14 days free</h1>
+<p class="lead">One workspace for your company or project. You can add the Instagram accounts you follow as soon as you are in.</p>
+<ul class="tick"><li>No card needed</li><li>Every feature during the trial</li><li>Your work is kept if you wait to pay</li><li>Fursa Desk never submits an application for you</li></ul>
+</div>
+<div class="wl-form">
+<div class="wl-closed" id="closed" role="status" hidden>Sign-up is closed for now. <span id="closed-contact">Contact Odessa Lab to get a workspace.</span></div>
+<form id="register" novalidate>
+<label for="workspaceName">Company or project name</label><input type="text" id="workspaceName" name="workspaceName" maxlength="100" autocomplete="organization" required>
+<label for="name">Your name</label><input type="text" id="name" name="name" maxlength="100" autocomplete="name" required>
+<label for="email">Email</label><input type="email" id="email" name="email" maxlength="200" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+<label for="password">Password</label><input type="password" id="password" name="password" maxlength="72" autocomplete="new-password" aria-describedby="pw-hint" required>
+<div class="hint" id="pw-hint">At least 10 characters. Not a common word or only numbers.</div>
+<label for="passwordAgain">Repeat the password</label><input type="password" id="passwordAgain" name="passwordAgain" maxlength="72" autocomplete="new-password" required>
+<div class="wl-trap" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
+<div class="check"><input type="checkbox" id="terms" name="terms"><label for="terms">I accept the <a href="terms.html" target="_blank" rel="noopener">terms</a> and the <a href="privacy.html" target="_blank" rel="noopener">privacy notice</a>.</label></div>
+<button type="submit" class="wl-btn wl-btn-main" id="go">Create my workspace</button>
+<div class="wl-err" id="error" role="alert"></div>
+</form>
+<p class="wl-signin">Already have a workspace? <a href="login.html">Sign in</a></p>
+</div>
+</main>
+<footer class="wl-wrap"><div class="wl-foot"><span>&copy; <span data-year></span> Fursa Desk, by Odessa Lab Technologies</span><a href="help.html">Help</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="login.html">Sign in</a></div></footer>
+<script src="assets/js/register.js"></script>
+</body>
+</html>
