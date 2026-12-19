@@ -1,6 +1,7 @@
 // Gemini as a model of its own and as the backup for Claude, against stand-ins for Apify, Claude and Gemini.
 const test=require('node:test'),assert=require('node:assert'),http=require('node:http');
-const {startServer,client,sql,OWNER}=require('./helpers');
+const {startServer,client,sql,OWNER,PLATFORM,techSetter}=require('./helpers');
+let setTech;
 
 const future=new Date(Date.now()+40*864e5).toISOString().slice(0,10);
 const seen={claude:[],gemini:[],count:[]};
@@ -34,13 +35,13 @@ test.before(async()=>{
  await new Promise(r=>fake.listen(0,'127.0.0.1',r));
  const url='http://127.0.0.1:'+fake.address().port;
  Object.assign(process.env,{AI_TIMEOUT_MS:'2500',APIFY_TOKEN:'apify-test',APIFY_BASE_URL:url,ANTHROPIC_API_KEY:'sk-test',ANTHROPIC_BASE_URL:url,GEMINI_API_KEY:'g-test',GEMINI_BASE_URL:url});
- server=await startServer();owner=client(server.base);await owner.signIn(OWNER.email,OWNER.password);
+ server=await startServer();owner=client(server.base);await owner.signIn(OWNER.email,OWNER.password);setTech=await techSetter(server.base);
  await owner.post('api/sources',{kind:'hashtag',value:'#SampleGrants'});
  oid=(await owner.post('api/opportunities',{title:'Sample: Draft me',organisation:'Sample Foundation'})).data.id;
 });
 test.after(()=>{server?.stop();fake?.close()});
 
-const settings=body=>owner.call('PUT','api/settings',body);
+const settings=body=>setTech(body);
 async function run(){
  const r=await owner.post('api/ingest/run',{});
  assert.strictEqual(r.status,202,JSON.stringify(r.data));
@@ -60,7 +61,7 @@ test('settings know both providers, and a backup is optional',async()=>{
  assert.strictEqual((await settings({backupModel:'gemini-9-ultra'})).status,400);
  assert.strictEqual((await settings({backupModel:''})).status,200);
  const info=(await owner.get('api/ingest')).data;
- assert.deepStrictEqual([info.anthropic,info.google,info.canRead],[true,true,true]);
+ assert.deepStrictEqual([info.canRun,info.problem],[true,null]);
 });
 
 test('Gemini reads a post, and what it costs is counted with its thinking',async()=>{
@@ -183,32 +184,45 @@ test('Gemini errors read clearly: a bad key, blocked content and a try that time
  assert.ok(near(last.usd,(1000*0.5+500*3)/1e6+estimate),String(last.usd));
 });
 
-test('on the page: choose a backup in Settings, and the draft form names who gets the data',async()=>{
+test('on the page: Odessa Lab chooses a backup for a workspace, and the draft form names who gets the data',async()=>{
  const {chromium}=require('playwright');
  const browser=await chromium.launch();
  try{
   for(const width of [1366,390]){
    await settings({draftModel:'claude-sonnet-5-5',backupDraftModel:'',backupModel:'',model:'claude-haiku-5-5'});
-   const ctx=await browser.newContext({viewport:{width,height:844}}),errors=[];
-   await ctx.route(/fonts\.(googleapis|gstatic)\.com/,r=>r.fulfill({contentType:'text/css',body:''}));
-   assert.ok((await ctx.request.post(server.base+'api/login',{data:OWNER})).ok());
-   const page=await ctx.newPage();
-   page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>m.type()==='error'&&errors.push(m.text()));
-   await page.goto(server.base+'settings.html');
-   await page.getByLabel('Backup for drafts').selectOption('gemini-3-flash-preview');
-   await page.getByLabel('Backup for reading posts').selectOption('gemini-3.1-flash-lite');
-   await page.getByRole('button',{name:'Save settings'}).click();
-   await page.locator('.btoast',{hasText:'Saved'}).waitFor();
-   await page.reload();
-   assert.strictEqual(await page.getByLabel('Backup for drafts').inputValue(),'gemini-3-flash-preview');
-   for(const name of ['ANTHROPIC_API_KEY','GEMINI_API_KEY'])await page.locator('li',{hasText:name}).getByText('Set',{exact:true}).waitFor();
-   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'sideways scroll');
-   if(process.env.SHOTS)await page.screenshot({path:`${process.env.SHOTS}/ai-settings-${width}.png`,fullPage:true});
-   await page.goto(`${server.base}opportunity.html?id=${oid}`);
-   const notice=await page.locator('p',{hasText:'Your profile, this opportunity'}).textContent();
+   const errors=[],open=async()=>{
+    const ctx=await browser.newContext({viewport:{width,height:844}});
+    await ctx.route(/fonts\.(googleapis|gstatic)\.com/,r=>r.fulfill({contentType:'text/css',body:''}));
+    const page=await ctx.newPage();
+    page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>m.type()==='error'&&errors.push(m.text()));
+    return {ctx,page};
+   };
+   // the platform admin sets the models for this workspace
+   const admin=await open();
+   assert.ok((await admin.ctx.request.post(server.base+'api/login',{data:{email:PLATFORM.email,password:PLATFORM.password}})).ok());
+   await admin.page.goto(server.base+'platform.html');
+   for(const name of ['Anthropic API key','Gemini API key'])await admin.page.locator('tr',{hasText:name}).getByText('Set on the server',{exact:true}).waitFor();
+   const openSettings=async()=>{await admin.page.locator('tr',{hasText:OWNER.email}).getByRole('button',{name:'Settings',exact:true}).click()};
+   await openSettings();
+   await admin.page.getByLabel('Backup for drafts').selectOption('gemini-3-flash-preview');
+   await admin.page.getByLabel('Backup for reading posts').selectOption('gemini-3.1-flash-lite');
+   await admin.page.getByRole('button',{name:'Save settings'}).click();
+   await admin.page.locator('.btoast',{hasText:'Settings saved'}).waitFor();
+   await admin.page.reload();await openSettings();
+   assert.strictEqual(await admin.page.getByLabel('Backup for drafts').inputValue(),'gemini-3-flash-preview');
+   assert.ok(await admin.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'sideways scroll');
+   if(process.env.SHOTS)await admin.page.screenshot({path:`${process.env.SHOTS}/platform-settings-${width}.png`,fullPage:true});
+   await admin.ctx.close();
+   // the owner sees who gets the data, and cannot change the models
+   const own=await open();
+   assert.ok((await own.ctx.request.post(server.base+'api/login',{data:OWNER})).ok());
+   await own.page.goto(server.base+'settings.html');
+   assert.strictEqual(await own.page.getByLabel('Backup for drafts').count(),0,'models are not on the owner page');
+   await own.page.goto(`${server.base}opportunity.html?id=${oid}`);
+   const notice=await own.page.locator('p',{hasText:'Your profile, this opportunity'}).textContent();
    assert.match(notice,/sent to Claude \(Anthropic\)\. If that fails, they are sent to Gemini \(Google\) instead\./);
    assert.deepStrictEqual(errors,[]);
-   await ctx.close();
+   await own.ctx.close();
   }
  }finally{await browser.close()}
 });

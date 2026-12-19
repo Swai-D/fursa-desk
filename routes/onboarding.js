@@ -1,7 +1,7 @@
 // The getting-started checklist and the first-sign-in welcome. What is done is read from the real data,
 // so nobody ticks anything by hand and the list cannot be wrong.
 const {q,one}=require('../db'),{wrap}=require('../http'),{allow}=require('../auth');
-const settings=require('../settings'),runner=require('../ingest/run'),setup=require('./setup');
+const settings=require('../settings'),setup=require('./setup');
 
 const PLACEHOLDER=/\[[^\]\n]{1,80}\]/; // "[fill in]" left over from the template
 const count=async(sql,org)=>(await one(sql,[org])).n;
@@ -16,8 +16,6 @@ async function steps(org){
  return [
   {key:'profile',title:'Write your profile',hint:'The AI judges fit from it. A short or vague profile gives vague scores.',href:'settings.html#profile',
    done:profile!==settings.DEFAULTS.profile&&profile.length>=150&&!PLACEHOLDER.test(profile),owner:true},
-  {key:'keys',title:'Add the server keys',hint:'APIFY_TOKEN and the key of the AI model you chose (Settings). They are set in Railway, never on this page.',href:'settings.html',
-   done:!runner.problem(s),owner:true},
   {key:'source',title:'Add an Instagram account or hashtag to watch',hint:'Start with two or three accounts that announce grants and competitions.',href:'settings.html#sources',done:sources>0,owner:true},
   {key:'documents',title:'Upload your documents',hint:'Company profile, pitch deck, registration papers. Draft writing can use them.',href:'docs.html',done:docs>0},
   {key:'run',title:'Collect posts once',hint:'Press Run now in Settings and check what lands in the Inbox.',href:'settings.html#run',done:runs>0,owner:true},

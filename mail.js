@@ -1,5 +1,6 @@
 // Sends email through Resend's HTTP API. The key stays on the server. Without a key and a sender address nothing is sent.
-const KEY=()=>process.env.RESEND_API_KEY,FROM=()=>process.env.EMAIL_FROM;
+const secrets=require('./secrets');
+const KEY=()=>secrets.get('RESEND_API_KEY'),FROM=()=>secrets.get('EMAIL_FROM');
 const ready=()=>!!(KEY()&&FROM());
 async function send({to,subject,text,html}){
  const res=await fetch(process.env.MAIL_API_URL||'https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(15000),

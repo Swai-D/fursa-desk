@@ -3,7 +3,7 @@
 // and there is no "sign in as the customer". Every action is written to the customer's own log and to the platform log.
 const crypto=require('crypto'),bcrypt=require('bcryptjs');
 const {q,one,tx}=require('../db'),{fail,wrap,id,text,date}=require('../http'),{platformOnly}=require('../auth'),audit=require('../audit');
-const {accessState}=require('../workspace'),limits=require('../limits'),budget=require('../budget');
+const {accessState}=require('../workspace'),limits=require('../limits'),budget=require('../budget'),secrets=require('../secrets'),settings=require('../settings'),llm=require('../ingest/llm');
 
 const email=v=>{const s=text(v,'Owner email',{required:true,max:200}).toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s))fail(400,'Enter a valid email address');return s};
 // 14 characters, no look-alikes (0/O, 1/l/I). Shown once; the owner must change it at first sign-in.
@@ -30,7 +30,43 @@ const record=(run,req,oid,action,details)=>Promise.all([
  audit({organization_id:oid,id:req.user.id},'platform.'+action,'workspace',oid,{...details,by:'Odessa Lab'},run),
  audit(req.user,'platform.'+action,'workspace',oid,details,run)]);
 
+// the technical settings of one workspace: never its profile
+const tech=async oid=>{const s=await settings.read(oid);return Object.fromEntries(settings.TECH.map(k=>[k,s[k]]))};
+
 module.exports=app=>{
+ // Keys and sender settings for the whole app. They are saved encrypted and never returned: only "set" and where it comes from.
+ app.get('/api/platform/keys',platformOnly,wrap(async(req,res)=>res.json({canStore:secrets.canStore(),keys:secrets.status()})));
+ app.put('/api/platform/keys/:name',platformOnly,wrap(async(req,res)=>{
+  const name=String(req.params.name);if(!secrets.NAMES[name])fail(404,'Unknown key');
+  if(!secrets.canStore())fail(400,'Set ENCRYPTION_KEY on the server first (32 characters or more). Keys cannot be saved on this page without it.');
+  const why=secrets.check(name,req.body?.value);if(why)fail(400,why);
+  await secrets.set(name,req.body.value,req.user.id);
+  await audit(req.user,'platform.set_key','key',null,{name}); // the value is never written to a log
+  res.json({keys:secrets.status()});
+ }));
+ app.delete('/api/platform/keys/:name',platformOnly,wrap(async(req,res)=>{
+  const name=String(req.params.name);if(!secrets.NAMES[name])fail(404,'Unknown key');
+  await secrets.clear(name);
+  await audit(req.user,'platform.clear_key','key',null,{name});
+  res.json({keys:secrets.status()});
+ }));
+
+ // the technical settings of a workspace: AI models, schedule, how much it reads. Owners cannot change these.
+ app.get('/api/platform/workspaces/:id/settings',platformOnly,wrap(async(req,res)=>{
+  const oid=id(req.params.id);await target(oid);
+  res.json({settings:await tech(oid),plan:await limits.of(oid),models:Object.entries(llm.MODELS).map(([k,m])=>({id:k,label:m.label,provider:llm.PROVIDERS[m.provider].name}))});
+ }));
+ app.put('/api/platform/workspaces/:id/settings',platformOnly,wrap(async(req,res)=>{
+  const oid=id(req.params.id);
+  const fields=await tx(async run=>{
+   await target(oid,run);
+   const f=await settings.write(oid,req.body,run,'platform');
+   await record(run,req,oid,'set_settings',{fields:f});
+   return f;
+  });
+  res.json({fields,settings:await tech(oid)});
+ }));
+
  app.get('/api/platform/workspaces',platformOnly,wrap(async(req,res)=>{
   res.json((await q(LIST+' ORDER BY g.id DESC')).map(shape));
  }));

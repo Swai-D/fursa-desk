@@ -4,8 +4,7 @@ const {pool,q,one,tx}=require('../db'),settings=require('../settings'),{addToInb
 const source=require('./apify'),claude=require('./analyse'),llm=require('./llm'),{accessState,works}=require('../workspace'),limits=require('../limits');
 const LOCK=3,MAX_ATTEMPTS=3,PER_RUN=100,GIVE_UP_AFTER=2;
 // What is missing before a run can start, or null.
-const problem=s=>!source.ready()?'Set APIFY_TOKEN on the server first'
- :llm.lineup(s.model,s.backupModel).length?null:`Set ${llm.provider(s.model).key} on the server first`;
+const problem=s=>!source.ready()||!llm.lineup(s.model,s.backupModel).length?'Collecting posts is not switched on yet. Ask Odessa Lab to finish the setup.':null;
 const name=model=>llm.provider(model).name;
 
 // Apify charges for every run, so the number of runs in a day is limited too.

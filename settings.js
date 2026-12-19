@@ -34,13 +34,19 @@ async function read(org){
  // what the plan allows always wins over what the owner chose
  return limits.clamp({...DEFAULTS,...row?.value},await limits.of(org));
 }
-async function write(org,body,run=q){
+// Two scopes. The owner of a workspace writes about the company and the alerts. Only Odessa Lab (platform page) writes the technical settings.
+const OWNER=['profile','alertMinFit'],TECH=['model','draftModel','backupModel','backupDraftModel','dailyCapUsd','intervalHours','runsPerDay','postsPerSource','maxAgeDays'];
+const SCOPES={owner:OWNER,platform:TECH};
+async function write(org,body,run=q,scope='owner'){
+ const allowed=SCOPES[scope]||fail(500,'Unknown settings scope');
+ const strange=Object.keys(body||{}).filter(k=>!allowed.includes(k));
+ if(strange.length)fail(400,scope==='owner'&&strange.every(k=>TECH.includes(k))?'Only Odessa Lab can change that setting. Ask them.':`Cannot change: ${strange.join(', ')}`);
  const plan=await limits.of(org),over=[['runsPerDay','runsPerDay','runs a day'],['postsPerSource','postsPerSource','posts per source'],['dailyCapUsd','dailyUsd','US$ a day']]
   .find(([k,l])=>body[k]!==undefined&&plan[l]!==undefined&&body[k]>plan[l]);
- if(over)fail(400,`Your plan allows at most ${plan[over[1]]} ${over[2]}. Ask Odessa Lab for more.`);
- const changes=Object.fromEntries(Object.keys(RULES).filter(k=>body[k]!==undefined).map(k=>[k,RULES[k](body[k])]));
+ if(over)fail(400,`The plan allows at most ${plan[over[1]]} ${over[2]}. Raise the limit first.`);
+ const changes=Object.fromEntries(allowed.filter(k=>body[k]!==undefined).map(k=>[k,RULES[k](body[k])]));
  if(!Object.keys(changes).length)fail(400,'Nothing to change');
  await run("INSERT INTO settings(organization_id,key,value) VALUES($1,'ingest',$2) ON CONFLICT(organization_id,key) DO UPDATE SET value=settings.value||excluded.value",[org,JSON.stringify(changes)]);
  return Object.keys(changes);
 }
-module.exports={read,write,DEFAULTS};
+module.exports={read,write,DEFAULTS,OWNER,TECH};

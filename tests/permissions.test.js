@@ -11,13 +11,13 @@ const ROUTES={
  'GET /api/opportunities/:id/drafts':'viewer','POST /api/opportunities/:id/drafts':'member','POST /api/opportunities/:id/drafts/generate':'member',
  'GET /api/documents':'viewer','POST /api/documents':'member','GET /api/documents/:id':'viewer','DELETE /api/documents/:id':'member',
  'GET /api/settings':'viewer','PUT /api/settings':'owner','GET /api/ingest':'viewer','POST /api/ingest/run':'owner',
- 'GET /api/sources':'viewer','POST /api/sources':'owner','PATCH /api/sources/:id':'owner','DELETE /api/sources/:id':'owner',
+ 'GET /api/usage':'viewer','GET /api/sources':'viewer','POST /api/sources':'owner','PATCH /api/sources/:id':'owner','DELETE /api/sources/:id':'owner',
  'GET /api/onboarding':'viewer','GET /api/setup':'viewer','PUT /api/setup':'owner','POST /api/setup/dismiss':'owner',
  'GET /api/users':'owner','POST /api/users':'owner','PATCH /api/users/:id':'owner','GET /api/audit':'owner'};
 // signing in and out, and the two doors that have their own key
 const OTHER=['POST /api/login','POST /api/logout','POST /api/session/lock','POST /api/session/activity','GET /api/me','POST /api/me/guide','GET /api/me/alerts','PUT /api/me/alerts','POST /api/me/whatsapp','POST /api/me/whatsapp/verify','DELETE /api/me/whatsapp','POST /api/me/password','POST /api/external/opportunities'];
 // Odessa Lab's own pages: platform admins only. Customer owners get 403, even the first workspace's.
-const PLATFORM_ROUTES=['GET /api/platform/workspaces','POST /api/platform/workspaces','POST /api/platform/workspaces/:id/suspend','POST /api/platform/workspaces/:id/reset-owner','POST /api/platform/workspaces/:id/limits','GET /api/platform/usage','POST /api/platform/workspaces/:id/reactivate','POST /api/platform/workspaces/:id/trial','GET /api/platform/workspaces/:id/payments','POST /api/platform/workspaces/:id/payments'];
+const PLATFORM_ROUTES=['GET /api/platform/workspaces','POST /api/platform/workspaces','POST /api/platform/workspaces/:id/suspend','POST /api/platform/workspaces/:id/reset-owner','POST /api/platform/workspaces/:id/limits','GET /api/platform/usage','POST /api/platform/workspaces/:id/reactivate','POST /api/platform/workspaces/:id/trial','GET /api/platform/workspaces/:id/payments','POST /api/platform/workspaces/:id/payments','GET /api/platform/keys','PUT /api/platform/keys/:name','DELETE /api/platform/keys/:name','GET /api/platform/workspaces/:id/settings','PUT /api/platform/workspaces/:id/settings'];
 const LEVEL={viewer:1,member:2,owner:3},PASSWORD='Temporary-7781!';
 
 let server,people;

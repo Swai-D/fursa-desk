@@ -17,6 +17,7 @@ const MODELS={
 const PROVIDERS={
  anthropic:{name:'Claude',company:'Anthropic',key:'ANTHROPIC_API_KEY'},
  google:{name:'Gemini',company:'Google',key:'GEMINI_API_KEY'}};
+const secrets=require('../secrets');
 const RETRIES=2;
 // tests set a short wait
 const wait=fallback=>+process.env.AI_TIMEOUT_MS||+process.env.ANTHROPIC_TIMEOUT_MS||fallback;
@@ -24,8 +25,8 @@ const wait=fallback=>+process.env.AI_TIMEOUT_MS||+process.env.ANTHROPIC_TIMEOUT_
 // Which of these models can run now, first choice first, without repeats. The backup is used only when it differs.
 const lineup=(...models)=>[...new Set(models.filter(Boolean))].filter(m=>MODELS[m]&&ready(m));
 const provider=model=>PROVIDERS[MODELS[model].provider];
-const keySet=name=>!!process.env[PROVIDERS[name].key];
-const ready=model=>!!process.env[provider(model).key];
+const keySet=name=>!!secrets.get(PROVIDERS[name].key);
+const ready=model=>!!secrets.get(provider(model).key);
 const cost=(model,input,output)=>{const m=MODELS[model],p=m.long&&input>m.long.over?m.long:m;return (input*p.input+output*p.output)/1e6};
 // a generous guess for one more post, so the daily limit is not passed
 const nextCallCost=model=>cost(model,12000,MODELS[model].posts);
@@ -35,7 +36,7 @@ const nextCallCost=model=>cost(model,12000,MODELS[model].posts);
 const b64=buf=>Buffer.isBuffer(buf)?buf.toString('base64'):buf;
 
 // ---- Claude ----
-const claude=(fetch,timeout,retries)=>new Anthropic({apiKey:process.env.ANTHROPIC_API_KEY,maxRetries:retries,...(fetch&&{fetch}),timeout});
+const claude=(fetch,timeout,retries)=>new Anthropic({apiKey:secrets.get('ANTHROPIC_API_KEY'),maxRetries:retries,...(fetch&&{fetch}),timeout});
 function claudeFile(f){
  if(f.kind==='pdf')return {type:'document',title:f.name,source:{type:'base64',media_type:'application/pdf',data:b64(f.data)}};
  if(f.kind==='text')return {type:'document',title:f.name,source:{type:'text',media_type:'text/plain',data:f.data.toString('utf8')}};
@@ -50,7 +51,7 @@ const claudeStop=reply=>reply.stop_reason==='refusal'?'refusal':reply.stop_reaso
 const claudeText=reply=>reply.content.filter(b=>b.type==='text').map(b=>b.text).join('');
 
 // ---- Gemini ----
-const gemini=(fetch,timeout,retries)=>new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY,
+const gemini=(fetch,timeout,retries)=>new GoogleGenAI({apiKey:secrets.get('GEMINI_API_KEY'),
  httpOptions:{apiVersion:'v1beta',timeout,retryOptions:{attempts:retries+1},...(fetch&&{fetch}),...(process.env.GEMINI_BASE_URL&&{baseUrl:process.env.GEMINI_BASE_URL})}});
 function geminiParts({files=[],image,text}){
  return [...(image?[{inlineData:{mimeType:image.mime,data:image.data}}]:[]),

@@ -1,6 +1,6 @@
 // Two workspaces share one database. Nothing in one may be seen, changed, spent or counted by the other.
 const test=require('node:test'),assert=require('node:assert'),bcrypt=require('bcryptjs');
-const {startServer,client,sql,OWNER}=require('./helpers');
+const {startServer,client,sql,OWNER,PLATFORM}=require('./helpers');
 
 const PASSWORD='Temporary-7781!';
 let server,a,b,ids,bOrg;
@@ -40,6 +40,8 @@ test('workspace B sees none of workspace A in any list',async()=>{
  assert.deepStrictEqual((await b.get('api/users')).data.map(u=>u.email),['b-owner@example.com']);
  const audit=(await b.get('api/audit')).data;
  assert.ok(audit.every(r=>!JSON.stringify(r).includes('Sample: A grant')),'B reads A\'s history');
+ const costs=(await b.get('api/usage')).data;
+ assert.deepStrictEqual([costs.todayUsd,costs.monthUsd,costs.days.length,costs.models.length,costs.postsThisMonth],[0,0,0,0,0],"A's costs show in B's Costs card");
  const ingest=(await b.get('api/ingest')).data;
  assert.strictEqual(ingest.spentTodayUsd,0,"A's spending counts against B");
  assert.deepStrictEqual([ingest.waiting,ingest.failed,ingest.runs.length],[0,0,0]);
@@ -47,6 +49,7 @@ test('workspace B sees none of workspace A in any list',async()=>{
  // and A still has everything
  assert.strictEqual((await a.get('api/opportunities')).data.total,1);
  assert.strictEqual((await a.get('api/ingest')).data.spentTodayUsd,0.4);
+ assert.strictEqual((await a.get('api/usage')).data.todayUsd,0.4);
 });
 
 test('workspace B gets "not found" on every id of workspace A, and changes nothing',async()=>{
@@ -76,9 +79,12 @@ test('workspace B gets "not found" on every id of workspace A, and changes nothi
 
 test('settings, limits and sources are separate; the same Instagram account works in both',async()=>{
  const profileB='Workspace B profile.';
- assert.strictEqual((await b.call('PUT','api/settings',{profile:profileB,dailyCapUsd:7})).status,200);
+ assert.strictEqual((await b.call('PUT','api/settings',{profile:profileB,dailyCapUsd:7})).status,400,'an owner cannot change technical settings');
+ assert.strictEqual((await b.call('PUT','api/settings',{profile:profileB})).status,200);
+ const plat=client(server.base);await plat.signIn(PLATFORM.email,PLATFORM.password);
+ assert.strictEqual((await plat.call('PUT',`api/platform/workspaces/${(await sql("SELECT organization_id AS o FROM users WHERE email='b-owner@example.com'"))[0].o}/settings`,{dailyCapUsd:7})).status,200);
  assert.strictEqual((await b.get('api/settings')).data.profile,profileB);
- const saved=await b.call('PUT','api/settings',{profile:profileB,dailyCapUsd:7});
+ const saved=await b.call('PUT','api/settings',{profile:profileB});
  assert.deepStrictEqual([saved.data.profile,saved.data.dailyCapUsd],[profileB,7],'saving returns what was saved');
  const A=(await a.get('api/settings')).data;
  assert.strictEqual(A.profile,'Workspace A profile, which only A may see.');
