@@ -480,7 +480,7 @@ test('the welcome shows once, on the dashboard only, and the checklist can be hi
  await page.reload();await page.waitForLoadState('networkidle');
  assert.strictEqual(await page.locator('.modal.show').count(),0,'not again after a reload');
  const box=page.locator('.card',{hasText:'Getting started'});
- await box.waitFor();assert.match(await box.innerText(),/\d of 6 done/);
+ await box.waitFor();assert.match(await box.innerText(),/\d of 5 done/);
  assert.ok(await box.getByRole('link',{name:/Write your profile/}).getAttribute('href').then(h=>h==='settings.html#profile'));
  await page.getByRole('button',{name:'Hide'}).click();await toast(page,'Hidden');
  assert.strictEqual(await box.count(),0);

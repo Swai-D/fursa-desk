@@ -21,7 +21,7 @@ const query=name=>new URLSearchParams(location.search).get(name)||'';
 
 // What the current page needs, as last read from the server.
 let ALERTS={fit:true,deadlines:true,emailOn:false};
-let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT,DRAFTS,ONBOARD,PLATFORM=[],USAGE=null;
+let ME,ALL=[],ONE=null,FILES=[],FOUND=[],SETTINGS,SOURCES=[],COLLECT,DRAFTS,ONBOARD,PLATFORM=[],USAGE=null,KEYS={keys:[],canStore:false},COSTS=null;
 const canWrite=()=>ME.role!=='viewer';
 const mineOrOwner=userId=>canWrite()&&(ME.role==='owner'||userId===ME.id);
 
@@ -46,12 +46,12 @@ async function everything(search=''){
 async function load(){
  const page=$('#page').dataset.page;
  ME=ME||await api('GET','api/me');
- if(page==='platform'){PLATFORM=await api('GET','api/platform/workspaces');USAGE=await api('GET','api/platform/usage');ALL=[];return}
+ if(page==='platform'){[PLATFORM,USAGE,KEYS]=await Promise.all(['api/platform/workspaces','api/platform/usage','api/platform/keys'].map(u=>api('GET',u)));ALL=[];return}
  ALL=await everything();
  if(page==='opportunity')ONE=await api('GET','api/opportunities/'+encodeURIComponent(query('id'))).catch(e=>{if([400,404].includes(e.status))return null;throw e});
  if(page==='opportunity'&&ONE){DRAFTS=await api('GET',`api/opportunities/${ONE.id}/drafts`);bringBack()}
  if(page==='dash'&&isOwner())ONBOARD=await api('GET','api/onboarding').catch(()=>null);
- if(page==='settings')[SETTINGS,SOURCES,COLLECT,ALERTS]=await Promise.all(['api/settings','api/sources','api/ingest','api/me/alerts'].map(u=>api('GET',u)));
+ if(page==='settings')[SETTINGS,SOURCES,COLLECT,ALERTS,COSTS]=await Promise.all(['api/settings','api/sources','api/ingest','api/me/alerts','api/usage'].map(u=>api('GET',u)));
  if(page==='docs')FILES=await api('GET','api/documents?library=1');
  if(page==='search')FOUND=query('q').trim()?await everything(query('q').trim()):[];
 }
@@ -155,6 +155,13 @@ function banner(){
 const STATE={active:['Active','success'],trial:['Trial','info'],grace:['Grace period','warning'],readonly:['Read-only','warning'],locked:['Locked','danger'],off:['Switched off','secondary']};
 const planNote=s=>{const p=s.plan||{},bits=[p.maxSources!==undefined&&`${p.maxSources} sources`,p.runsPerDay!==undefined&&`${p.runsPerDay} runs a day`,p.dailyUsd!==undefined&&`US$ ${p.dailyUsd} a day for AI`,p.monthlyUsd!==undefined&&`US$ ${p.monthlyUsd} a month for AI`].filter(Boolean);
  return bits.length?`<p class="small text-muted">Your plan allows up to ${bits.join(', ')}. Ask Odessa Lab if you need more.</p>`:''};
+// Keys of the whole app. Typed here, saved encrypted, never shown again.
+function keysCard(){
+ const rows=KEYS.keys.map(k=>`<tr><td><div class="fw-semibold">${esc(k.label)}</div><div class="small text-muted">${esc(k.use)}</div></td>
+  <td>${k.set?badge(k.source==='page'?'Set on this page':'Set on the server','success'):badge('Missing','warning')}${!k.secret&&k.value?`<div class="small text-muted text-break">${esc(k.value)}</div>`:''}${k.updatedAt?`<div class="small text-muted">${DAYFMT(k.updatedAt)}</div>`:''}</td>
+  <td class="text-end text-nowrap"><button type="button" class="btn btn-sm btn-light" data-key-set="${k.name}" ${KEYS.canStore?'':'disabled'}>${k.set?'Change':'Add'}</button>${k.source==='page'?` <button type="button" class="btn btn-sm btn-light" data-key-clear="${k.name}">Remove</button>`:''}</td></tr>`).join('');
+ return card('Keys and server settings',`<p class="text-muted small">${KEYS.canStore?'A key is saved encrypted and never shown again, so write it down somewhere safe first. A value set in Railway is used when none is saved here. Remove deletes only the saved value.':'<b>Saving keys here is off.</b> Set ENCRYPTION_KEY on the server (32 characters or more) and restart. Until then keys are read from the server variables.'}</p><div class="table-responsive"><table class="table align-middle mb-0"><tbody>${rows}</tbody></table></div>`);
+}
 function platform(){
  const badge=s=>{const [t,c]=STATE[s]||[s,'secondary'];return `<span class="badge bg-${c}-subtle text-${c}">${t}</span>`};
  const row=w=>`<tr><td><div class="fw-semibold">${esc(w.name)}</div><div class="small text-muted">${w.owners.map(o=>esc(o.email)).join(', ')}</div></td>
@@ -162,11 +169,12 @@ function platform(){
   <td>${w.people}</td><td>${w.opportunities}</td><td>$${w.spent_today_usd.toFixed(2)}<div class="small text-muted">$${w.spent_month_usd.toFixed(2)} this month</div></td><td>${w.last_active?DAYFMT(w.last_active):'Never'}</td>
   <td class="text-end text-nowrap"><button type="button" class="btn btn-sm btn-light" data-ws-pay="${w.id}">Payment</button>
   <button type="button" class="btn btn-sm btn-light" data-ws-limits="${w.id}">Limits</button>
+  <button type="button" class="btn btn-sm btn-light" data-ws-settings="${w.id}">Settings</button>
   ${w.paid_until?'':`<button type="button" class="btn btn-sm btn-light" data-ws-trial="${w.id}">Extend trial</button>`}
   <button type="button" class="btn btn-sm btn-light" data-ws-reset="${w.id}">Reset owner password</button>
   ${w.status==='active'?`<button type="button" class="btn btn-sm btn-outline-danger" data-ws-off="${w.id}">Switch off</button>`:`<button type="button" class="btn btn-sm btn-outline-success" data-ws-on="${w.id}">Switch on</button>`}</td></tr>`;
  return title('Workspaces',`Customers of Fursa Desk. You see counts and dates, never their opportunities. AI spend today, everyone together: US$ ${USAGE.todayUsd.toFixed(2)} of US$ ${USAGE.ceilingUsd.toFixed(2)}.`,'<button type="button" class="btn btn-primary" id="ws-new"><i class="bx bx-plus me-1"></i>New workspace</button>')
-  +card('',PLATFORM.length?`<div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Workspace</th><th>Plan</th><th>Date</th><th>People</th><th>Opportunities</th><th>AI cost</th><th>Last active</th><th></th></tr></thead><tbody>${PLATFORM.map(row).join('')}</tbody></table></div>`:empty('No customer workspaces yet'));
+  +keysCard()+card('',PLATFORM.length?`<div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Workspace</th><th>Plan</th><th>Date</th><th>People</th><th>Opportunities</th><th>AI cost</th><th>Last active</th><th></th></tr></thead><tbody>${PLATFORM.map(row).join('')}</tbody></table></div>`:empty('No customer workspaces yet'));
 }
 function platformWidgets(){
  const el=$('#page'),named=id=>PLATFORM.find(w=>w.id===+id);
@@ -195,6 +203,33 @@ function platformWidgets(){
    const body={};for(const k of ['maxSources','runsPerDay','postsPerSource','dailyUsd','monthlyUsd','draftsAtOnce','whatsappPerDay']){const v=String(d.get(k)||'').trim();if(v!=='')body[k]=+v;else if(l[k]!==undefined)body[k]=null}
    await api('POST',`api/platform/workspaces/${w.id}/limits`,body);await refresh();toast('Limits saved');
   });
+ });
+ el.querySelectorAll('[data-key-set]').forEach(x=>x.onclick=()=>{const k=KEYS.keys.find(y=>y.name===x.dataset.keySet);
+  dialog(`${k.set?'Change':'Add'}: ${esc(k.label)}`,`<p class="small text-muted">${esc(k.use)}. ${k.secret?'It is saved encrypted and cannot be shown again.':''}</p>`+field('value',k.secret?'New value':'Value',k.secret?'password':'text','maxlength="400" required autocomplete="off" autocapitalize="off" spellcheck="false"',k.secret?'':k.value||''),'Save',async d=>{
+   const v=String(d.get('value')||'').trim();if(!v)return 'Enter the value.';
+   await api('PUT','api/platform/keys/'+k.name,{value:v});await refresh();toast('Saved');
+  });
+ });
+ el.querySelectorAll('[data-key-clear]').forEach(x=>x.onclick=()=>{const k=KEYS.keys.find(y=>y.name===x.dataset.keyClear);
+  dialog('Remove the saved value?',`<p class="mb-0">${esc(k.label)}: the value saved on this page is deleted. ${k.source==='page'?'The app then uses the server variable if there is one, or stops using it.':''}</p>`,'Remove',async()=>{
+   await api('DELETE','api/platform/keys/'+k.name);await refresh();toast('Removed');
+  },true);
+ });
+ el.querySelectorAll('[data-ws-settings]').forEach(x=>x.onclick=async()=>{
+  const w=named(x.dataset.wsSettings);let r;
+  try{r=await api('GET',`api/platform/workspaces/${w.id}/settings`)}catch(e){return toast(e.message,'error')}
+  const s=r.settings,models=r.models.map(m=>[m.id,`${m.label} (${m.provider})`]),none=[['','None (no backup)']];
+  const sel=(name,label,opts)=>`<div class="mb-3"><label class="form-label" for="w-${name}">${label}</label><select class="form-select" id="w-${name}" name="${name}">${opts.map(([v,t])=>`<option value="${esc(v)}" ${String(v)===String(s[name])?'selected':''}>${esc(t)}</option>`).join('')}</select></div>`;
+  const hours=Object.entries({...HOURS,...(HOURS[s.intervalHours]?{}:{[s.intervalHours]:`Every ${s.intervalHours} hours`})});
+  dialog(`Settings for ${esc(w.name)}`,'<p class="small text-muted">The owner cannot change these. Plan limits (Limits button) still apply: a value above them is refused.</p>'
+   +sel('model','Model that reads posts',models)+sel('backupModel','Backup for reading posts',[...none,...models])+sel('draftModel','Model that writes drafts',models)+sel('backupDraftModel','Backup for drafts',[...none,...models])
+   +sel('intervalHours','Collect automatically',hours)
+   +[['runsPerDay','Most runs in a day','1','24','1'],['postsPerSource','Posts per account or hashtag','1','50','1'],['maxAgeDays','Look back (days)','1','90','1'],['dailyCapUsd','Daily AI limit (US$)','0','100','0.1']]
+    .map(([k,t,min,max,step])=>field(k,t,'number',`min="${min}" max="${max}" step="${step}" required`,s[k])).join(''),'Save settings',async d=>{
+   const body={};for(const k of ['model','backupModel','draftModel','backupDraftModel'])body[k]=String(d.get(k)||'');
+   for(const k of ['intervalHours','runsPerDay','postsPerSource','maxAgeDays','dailyCapUsd'])body[k]=Number(d.get(k));
+   await api('PUT',`api/platform/workspaces/${w.id}/settings`,body);await refresh();toast('Settings saved');
+  },false,true);
  });
  el.querySelectorAll('[data-ws-trial]').forEach(x=>x.onclick=()=>{const w=named(x.dataset.wsTrial);
   dialog(`Extend the trial of ${esc(w.name)}`,field('days','Extra days','number','min="1" max="90" required','14'),'Extend',async d=>{
@@ -407,34 +442,41 @@ function calendar(){
 // Settings: what to watch, who the founder is, and how much to spend.
 const isOwner=()=>ME.role==='owner';
 const HOURS={0:'Off (only "Run now")',6:'Every 6 hours',12:'Every 12 hours',24:'Once a day',72:'Every 3 days',168:'Once a week'};
+const usd=n=>'US$ '+(n>0&&n<0.01?n.toFixed(4):n.toFixed(2));
 function collectStatus(){
  const c=COLLECT,last=c.runs[0],going=last?.status==='running';
- const key=(ok,name,needed=true)=>`<li>${badge(ok?'Set':needed?'Missing':'Not set',ok?'success':needed?'warning':'secondary')} <code>${name}</code></li>`;
  const tone={done:'success',running:'info',problems:'warning',failed:'danger',stopped:'secondary'};
  const runs=c.runs.map(r=>`<li class="list-group-item px-0"><div class="d-flex justify-content-between gap-2"><span>${new Date(r.started_at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</span>${badge(r.status,tone[r.status])}</div><div class="small text-muted">${plural(r.new_posts,'new post')}, ${r.added} added to Inbox</div>${r.message?`<div class="small fd-pre">${esc(r.message)}</div>`:''}</li>`).join('');
- return `<ul class="list-unstyled mb-2">${key(c.apify,'APIFY_TOKEN')}${key(c.anthropic,'ANTHROPIC_API_KEY',false)}${key(c.google,'GEMINI_API_KEY',false)}</ul>
- ${c.apify&&c.canRead?'':'<p class="small text-muted">Set what is missing in your server variables (Railway), then restart. You need APIFY_TOKEN and the key of the AI model chosen in Settings. Keys are never typed into this page.</p>'}
- <p class="mb-2">AI cost today: <b>US$ ${c.spentTodayUsd.toFixed(4)}</b></p>
+ return `<p class="mb-2">${c.canRun?badge('Ready','success'):badge('Not switched on','warning')}</p>
+ ${c.canRun?'':`<p class="small text-muted">${esc(c.problem||'Collecting posts is not switched on yet.')} The keys are kept by Odessa Lab, not on this page.</p>`}
  ${c.waiting?`<p class="small text-muted mb-2">${plural(c.waiting,'post is','posts are')} waiting to be read.</p>`:''}
- ${isOwner()?`<button type="button" class="btn btn-primary me-2" id="run-now" ${going||!c.apify||!c.canRead?'disabled':''}>${going?'Running…':'Run now'}</button>${c.failed?`<button type="button" class="btn btn-light" id="run-again">Retry ${plural(c.failed,'failed post')}</button>`:''}`:''}
+ ${isOwner()?`<button type="button" class="btn btn-primary me-2" id="run-now" ${going||!c.canRun?'disabled':''}>${going?'Running…':'Run now'}</button>${c.failed?`<button type="button" class="btn btn-light" id="run-again">Retry ${plural(c.failed,'failed post')}</button>`:''}`:''}
  <ul class="list-group list-group-flush mt-3">${runs||'<li class="list-group-item px-0 fd-empty">No runs yet.</li>'}</ul>`;
+}
+// What this workspace has spent. AI cost is counted per call; Apify posts are counted, and the plan limits how many can be collected.
+function costsCard(){
+ const c=COSTS,meter=(used,cap,label)=>{const pct=cap?Math.min(100,Math.round(used/cap*100)):0;
+  return `<div class="mb-3"><div class="d-flex justify-content-between small"><span>${label}</span><span><b>${usd(used)}</b>${cap?` of ${usd(cap)}`:''}</span></div>${cap?`<div class="progress" style="height:8px" role="progressbar" aria-label="${label}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar ${pct>=90?'bg-danger':pct>=70?'bg-warning':'bg-success'}" style="width:${pct}%"></div></div>`:'<div class="small text-muted">No limit on this</div>'}</div>`};
+ // the last 14 days, with days without cost shown as empty bars
+ const byDay=Object.fromEntries(c.days.map(d=>[d.day,d.usd])),day=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Dar_es_Salaam'}),
+  span=Array.from({length:14},(_,i)=>day.format(new Date(Date.now()-(13-i)*864e5))),top=Math.max(...span.map(d=>byDay[d]||0),0.0001);
+ const chart=`<div class="d-flex align-items-end gap-1" style="height:56px" role="img" aria-label="AI cost for each of the last 14 days, highest ${usd(top)}">${span.map(d=>`<span class="flex-fill bg-primary-subtle rounded-top" style="height:${Math.max(4,Math.round((byDay[d]||0)/top*100))}%" title="${d}: ${usd(byDay[d]||0)}"></span>`).join('')}</div><div class="d-flex justify-content-between small text-muted mb-3"><span>14 days ago</span><span>Today</span></div>`;
+ const models=c.models.length?`<ul class="list-unstyled small mb-3">${c.models.map(m=>`<li class="d-flex justify-content-between"><span>${esc(m.model)}</span><span>${usd(m.usd)}</span></li>`).join('')}</ul>`:'<p class="small text-muted mb-3">Nothing was spent this month yet.</p>';
+ return card('Costs',`${meter(c.todayUsd,c.dailyCapUsd,'AI today')}${meter(c.monthUsd,c.monthlyCapUsd,'AI this month')}${chart}
+  <h6 class="small text-uppercase text-muted">By model this month</h6>${models}
+  <p class="mb-1">Posts collected this month: <b>${c.postsThisMonth}</b></p>
+  <p class="small text-muted mb-2">Collecting costs money too (Apify), so the plan limits it: at most ${plural(c.runsPerDay,'run')} a day and ${c.mostPostsPerDay} posts a day.</p>
+  ${planNote(SETTINGS)}`);
 }
 function settings(){
  const s=SETTINGS,off=isOwner()?'':'disabled';
  const list=SOURCES.map(x=>{const name=(x.kind==='hashtag'?'#':'@')+esc(x.value);return `<li class="list-group-item d-flex align-items-center gap-2 px-0"><span class="flex-grow-1 text-break">${name}</span><div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" role="switch" id="src${x.id}" data-watch="${x.id}" aria-label="Watch ${name}" ${x.active?'checked':''} ${off}></div>${isOwner()?`<button type="button" class="btn btn-sm btn-light" data-del-source="${x.id}" data-name="${name}" aria-label="Remove ${name}"><i class="bx bx-trash"></i></button>`:''}</li>`}).join('')||'<li class="list-group-item px-0 fd-empty">Nothing is watched yet.</li>';
  const add=isOwner()?`<form class="d-flex flex-wrap gap-2 mt-3" id="source-form"><select class="form-select w-auto" id="source-kind" data-keep aria-label="Kind"><option value="account">Account</option><option value="hashtag">Hashtag</option></select><input class="form-control flex-grow-1 w-auto" id="source-name" data-keep maxlength="101" placeholder="Name, without @ or #" aria-label="Account or hashtag name" required><button class="btn btn-primary">Add</button></form>`:'';
- const num=(name,label,extra)=>`<div class="col-sm-6 mb-3"><label class="form-label" for="s-${name}">${label}</label><input class="form-control" type="number" id="s-${name}" name="${name}" value="${s[name]}" data-keep ${extra} ${off}></div>`;
- const select=(name,label,options)=>`<div class="col-sm-6 mb-3"><label class="form-label" for="s-${name}">${label}</label><select class="form-select" id="s-${name}" name="${name}" data-keep ${off}>${options.map(([v,text])=>`<option value="${v}" ${String(v)===String(s[name])?'selected':''}>${esc(text)}</option>`).join('')}</select></div>`;
-const models=s.models.map(m=>[m.id,m.label]);
- const hours=Object.entries({...HOURS,...(HOURS[s.intervalHours]?{}:{[s.intervalHours]:`Every ${s.intervalHours} hours`})});
- const form=`<form id="settings-form" novalidate><label class="form-label" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="6" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><div class="small text-muted mb-3"><p class="mb-1">The AI judges how well each opportunity fits this. A short profile gives vague scores. Include:</p><ul class="mb-2"><li>You: name, age, gender (some grants need it), citizenship</li><li>Company: what it builds, when it started, BRELA registration and tax (TIN) status</li><li>Where you are, your stage, your traction and team size</li><li>Sector, funding so far, and what you are looking for</li></ul>${isOwner()?'<button type="button" class="btn btn-sm btn-primary" id="setup-open"><i class="bx bx-list-check me-1"></i>Answer questions</button> <button type="button" class="btn btn-sm btn-light" id="profile-template"><i class="bx bx-edit me-1"></i>Use a template</button> <span>It adds lines with [brackets]. Replace each one, or delete the line.</span>':''}</div>
-  <div class="row">${select('intervalHours','Collect automatically',hours)}${num('runsPerDay','Most runs in a day','min="1" max="24"')}${select('model','Model that reads posts',models)}${select('backupModel','Backup for reading posts',[['','None (no backup)'],...models])}${select('draftModel','Model that writes drafts',models)}${select('backupDraftModel','Backup for drafts',[['','None (no backup)'],...models])}${num('postsPerSource','Posts per account or hashtag','min="1" max="50"')}${num('maxAgeDays','Look back (days)','min="1" max="90"')}${num('dailyCapUsd','Daily AI limit (US$)','min="0" max="100" step="0.1"')}${num('alertMinFit','Email me new matches with fit of at least','min="0" max="100"')}</div>
-  <p class="small text-muted">A backup is used only when the first model has no key or credit, or is not answering. Posts, your profile and ticked files then go to that provider instead (Claude: Anthropic, Gemini: Google). Use a Gemini key with billing turned on: Google may use content sent with a free key to improve its products. Prices are in <code>ingest/llm.js</code>.</p>
-  ${planNote(s)}
-  <p class="small text-muted">Apify charges for each post: at most ${s.runsPerDay} runs × ${plural(SOURCES.filter(x=>x.active).length,'watched source')} × ${s.postsPerSource} posts = ${s.runsPerDay*SOURCES.filter(x=>x.active).length*s.postsPerSource} posts a day.</p>
-  ${isOwner()?'<button class="btn btn-primary">Save settings</button>':'<p class="text-muted mb-0">Only an owner can change these.</p>'}</form>`;
- return title('Settings','What to watch on Instagram, and how the AI reads it')+`<div class="row"><div class="col-xl-7"><div id="sources">${card('Watched on Instagram',`<p class="text-muted small">Public accounts and hashtags only.</p><ul class="list-group list-group-flush">${list}</ul>${add}`)}</div><div id="profile">${card('AI models',form)}</div></div>
-  <div class="col-xl-5"><div id="run">${card('Collection',`<div id="ingest-status">${collectStatus()}</div>`)}</div>
+ const form=`<form id="settings-form" novalidate><label class="form-label visually-hidden" for="s-profile">About you and your ventures</label><textarea class="form-control mb-1" id="s-profile" name="profile" rows="8" maxlength="5000" data-keep ${off}>${esc(s.profile)}</textarea><div class="small text-muted mb-3"><p class="mb-1">The AI judges how well each opportunity fits this. A short profile gives vague scores. Include:</p><ul class="mb-2"><li>You: name, age, gender (some grants need it), citizenship</li><li>Company: what it builds, when it started, BRELA registration and tax (TIN) status</li><li>Where you are, your stage, your traction and team size</li><li>Sector, funding so far, and what you are looking for</li></ul>${isOwner()?'<button type="button" class="btn btn-sm btn-primary" id="setup-open"><i class="bx bx-list-check me-1"></i>Answer questions</button> <button type="button" class="btn btn-sm btn-light" id="profile-template"><i class="bx bx-edit me-1"></i>Use a template</button> <span>It adds lines with [brackets]. Replace each one, or delete the line.</span>':''}</div>
+  <p class="small text-muted">Your profile and the posts are sent to the AI provider that Odessa Lab has chosen for your workspace. Models, schedule and keys are managed by Odessa Lab.</p>
+  ${isOwner()?'<button class="btn btn-primary">Save profile</button>':'<p class="text-muted mb-0">Only an owner can change this.</p>'}</form>`;
+ return title('Settings','What to watch, who you are, what it costs, and how you are told')+`<div class="row"><div class="col-xl-7"><div id="sources">${card('Watched on Instagram',`<p class="text-muted small">Public accounts and hashtags only.</p><ul class="list-group list-group-flush">${list}</ul>${add}`)}</div><div id="profile">${card('About you and your ventures',form)}</div></div>
+  <div class="col-xl-5"><div id="costs">${costsCard()}</div><div id="run">${card('Collection',`<div id="ingest-status">${collectStatus()}</div>`)}</div>
   <div id="alerts">${alertsCard()}</div></div></div>`;
 }
 let poll;
@@ -462,11 +504,13 @@ function alertsCard(){
   <div class="form-text mb-3">Email goes to ${esc(ME.email)}.${ALERTS.emailOn?'':' <b>Email is not set up on this server yet.</b>'}</div>
   <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="al-fit" ${ALERTS.fit?'checked':''}><label class="form-check-label" for="al-fit">New opportunities that fit me well</label></div>
   <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="al-deadlines" ${ALERTS.deadlines?'checked':''}><label class="form-check-label" for="al-deadlines">Deadlines in 7 days and in 1 day</label></div>
+  ${isOwner()?`<label class="form-label" for="al-min">New-match alerts: fit score of at least</label><input class="form-control mb-1" type="number" id="al-min" min="0" max="100" value="${SETTINGS.alertMinFit}"><div class="form-text mb-3">One number for everyone in this workspace. Only owners can change it.</div>`:''}
   <button type="button" class="btn btn-sm btn-primary" id="alerts-save">Save my alerts</button>`);
 }
 function settingsWidgets(){
  wireStatus();
- $('#alerts-save').onclick=()=>act(async()=>{ALERTS=await api('PUT','api/me/alerts',{fit:$('#al-fit').checked,deadlines:$('#al-deadlines').checked,channel:$('#al-channel').value})},'Alerts saved');
+ $('#alerts-save').onclick=()=>act(async()=>{ALERTS=await api('PUT','api/me/alerts',{fit:$('#al-fit').checked,deadlines:$('#al-deadlines').checked,channel:$('#al-channel').value});
+  if($('#al-min')&&Number($('#al-min').value)!==SETTINGS.alertMinFit)SETTINGS=await api('PUT','api/settings',{alertMinFit:Number($('#al-min').value)})},'Alerts saved');
  if($('#wa-send'))$('#wa-send').onclick=()=>act(async()=>{await api('POST','api/me/whatsapp',{number:$('#wa-number').value});await refresh()},'Code sent to your WhatsApp','info');
  if($('#wa-verify'))$('#wa-verify').onclick=()=>act(async()=>{await api('POST','api/me/whatsapp/verify',{code:$('#wa-code').value});await refresh()},'WhatsApp number confirmed');
  for(const id of ['#wa-remove','#wa-again'])if($(id))$(id).onclick=()=>act(async()=>{await api('DELETE','api/me/whatsapp');await refresh()},'WhatsApp number removed','info');
@@ -488,9 +532,7 @@ function settingsWidgets(){
  };
  $('#settings-form').onsubmit=e=>{
   e.preventDefault();
-  const data=Object.fromEntries(new FormData(e.target));
-  for(const k of ['runsPerDay','intervalHours','postsPerSource','maxAgeDays','dailyCapUsd','alertMinFit'])data[k]=data[k]===''?null:Number(data[k]);
-  act(()=>api('PUT','api/settings',data),'Settings saved');
+  act(()=>api('PUT','api/settings',{profile:$('#s-profile').value}),'Profile saved');
  };
 }
 const PAGES={dash,inbox,pipeline,opportunity:detail,calendar,docs,search,settings,platform};

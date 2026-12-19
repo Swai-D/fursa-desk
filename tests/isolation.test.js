@@ -46,7 +46,7 @@ test('every table that holds workspace data has a workspace column, and none is 
   const tables=(await sql("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")).map(r=>r.table_name);
   const withOrg=new Set((await sql("SELECT table_name FROM information_schema.columns WHERE table_schema='public' AND column_name='organization_id' AND is_nullable='NO'")).map(r=>r.table_name));
   // tables that are not workspace data, each for a reason: the workspaces themselves, sessions (belong to a person), the migration record
-  const NOT_OWNED=['organizations','auth_sessions','schema_migrations'];
+  const NOT_OWNED=['organizations','auth_sessions','schema_migrations','platform_secrets']; // platform_secrets: the keys of the whole app, not a workspace's data;
   assert.deepStrictEqual(tables.filter(t=>!NOT_OWNED.includes(t)&&!withOrg.has(t)),[],'a table without a required organization_id: add it, or list it in NOT_OWNED with a reason');
   assert.deepStrictEqual([...withOrg].filter(t=>!TABLES.includes(t)).sort(),[],'a table with organization_id that this test does not scan: add it to TABLES');
  }finally{server.stop()}

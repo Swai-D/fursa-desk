@@ -101,6 +101,7 @@ async function platformAdmin(){
 }
 async function start(){
  await migrate();
+ const secrets=require('./secrets');await secrets.load();secrets.watch(); // keys typed on the platform page
  await firstOwner();
  await platformAdmin();
  const server=app.listen(env.PORT||3000,()=>console.log('Fursa Desk running on port '+server.address().port));

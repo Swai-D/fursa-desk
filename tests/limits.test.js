@@ -53,7 +53,7 @@ test('the source limit holds',async()=>{
 });
 
 test('an owner can lower settings but never go above the plan, and the plan wins over old values',async()=>{
- const put=b=>owner.call('PUT','api/settings',b);
+ const put=async b=>{const p=client(server.base);await p.signIn(PLATFORM.email,PLATFORM.password);return p.call('PUT',`api/platform/workspaces/${orgId}/settings`,b)};
  assert.strictEqual((await put({dailyCapUsd:0.4,runsPerDay:1,postsPerSource:5})).status,200);
  for(const bad of [{dailyCapUsd:0.6},{runsPerDay:3},{postsPerSource:11}])assert.strictEqual((await put(bad)).status,400,JSON.stringify(bad));
  // a value saved before the plan was lowered is held down when read

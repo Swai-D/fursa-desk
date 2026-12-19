@@ -38,4 +38,9 @@ function client(base){
  return {cookie:()=>cookie,call,get:u=>call('GET',u),post:(u,b,h)=>call('POST',u,b,h),patch:(u,b)=>call('PATCH',u,b),del:u=>call('DELETE',u),
   signIn:(email,password)=>call('POST','api/login',{email,password})};
 }
-module.exports={startServer,client,sql,OWNER,PLATFORM};
+// Technical settings are now set by the platform admin. This returns a function that does it for one workspace (default: the first).
+async function techSetter(base,org=1){
+ const p=client(base);await p.signIn(PLATFORM.email,PLATFORM.password);
+ return body=>p.call('PUT',`api/platform/workspaces/${org}/settings`,body);
+}
+module.exports={startServer,client,sql,OWNER,PLATFORM,techSetter};

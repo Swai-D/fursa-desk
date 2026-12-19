@@ -3,7 +3,8 @@
 // Nothing here ever puts a phone number into an error or a log line.
 const crypto=require('node:crypto');
 const {fail}=require('./http');
-const ready=()=>!!(process.env.WHATSAPP_TOKEN&&process.env.WHATSAPP_PHONE_ID);
+const secrets=require('./secrets');
+const ready=()=>!!(secrets.get('WHATSAPP_TOKEN')&&secrets.get('WHATSAPP_PHONE_ID'));
 const base=()=>(process.env.WHATSAPP_API_URL||'https://graph.facebook.com/v21.0').replace(/\/+$/,'');
 const names={alert:()=>process.env.WHATSAPP_TEMPLATE_ALERT||'fursa_alert',code:()=>process.env.WHATSAPP_TEMPLATE_CODE||'fursa_code'};
 const lang=()=>process.env.WHATSAPP_LANG||'en';
@@ -23,8 +24,8 @@ const mask=d=>!d?null:d.length>=11?'+'+d.slice(0,3)+'••••'+d.slice(-3):'
 const fingerprint=d=>crypto.createHash('sha256').update(`${d}:${process.env.JWT_SECRET}`).digest('hex');
 
 async function post(to,template){
- const res=await fetch(`${base()}/${encodeURIComponent(process.env.WHATSAPP_PHONE_ID)}/messages`,{method:'POST',signal:AbortSignal.timeout(15000),
-  headers:{authorization:'Bearer '+process.env.WHATSAPP_TOKEN,'content-type':'application/json'},
+ const res=await fetch(`${base()}/${encodeURIComponent(secrets.get('WHATSAPP_PHONE_ID'))}/messages`,{method:'POST',signal:AbortSignal.timeout(15000),
+  headers:{authorization:'Bearer '+secrets.get('WHATSAPP_TOKEN'),'content-type':'application/json'},
   body:JSON.stringify({messaging_product:'whatsapp',to,type:'template',template:{...template,language:{code:lang()}}})});
  if(!res.ok)throw new Error(`WhatsApp answered ${res.status}`); // the answer is not copied: it can repeat the number
 }

@@ -1,6 +1,6 @@
 // The collection run and the external doors, against stand-ins for Apify and the Claude API.
 const test=require('node:test'),assert=require('node:assert'),http=require('node:http');
-const {startServer,client,sql,OWNER}=require('./helpers');
+const {startServer,client,sql,OWNER,techSetter}=require('./helpers');
 
 const KEY='test-ingest-key-0123456789abcdefghij';
 const future=new Date(Date.now()+40*864e5).toISOString().slice(0,10);
@@ -34,7 +34,7 @@ test.before(async()=>{
  await new Promise(r=>fake.listen(0,'127.0.0.1',r));
  const url='http://127.0.0.1:'+fake.address().port;
  Object.assign(process.env,{ANTHROPIC_TIMEOUT_MS:'1500',APIFY_TOKEN:'apify-test',ANTHROPIC_API_KEY:'sk-test',APIFY_BASE_URL:url,ANTHROPIC_BASE_URL:url,INGEST_API_TOKEN:KEY});
- server=await startServer();owner=client(server.base);await owner.signIn(OWNER.email,OWNER.password);
+ server=await startServer();owner=client(server.base);await owner.signIn(OWNER.email,OWNER.password);setTech=await techSetter(server.base);
 });
 test.after(()=>{server?.stop();fake?.close()});
 
@@ -58,9 +58,14 @@ test('a run needs something to watch',async()=>{
 
 test('settings are checked, and only an owner changes them or starts a run',async()=>{
  assert.strictEqual((await owner.get('api/settings')).data.model,'claude-haiku-5-5');
- for(const bad of [{model:'gpt'},{dailyCapUsd:-1},{postsPerSource:999},{maxAgeDays:1.5},{profile:''},{}])
+ // the owner can only change the profile and the alert score; the technical settings belong to Odessa Lab
+ for(const bad of [{profile:''},{alertMinFit:101},{},{model:'claude-opus-5-5'},{dailyCapUsd:100},{profile:'ok',runsPerDay:24}])
   assert.strictEqual((await owner.call('PUT','api/settings',bad)).status,400,JSON.stringify(bad));
- assert.strictEqual((await owner.call('PUT','api/settings',{profile:'Sample profile of a software company.',intervalHours:0,runsPerDay:24})).status,200);
+ assert.match((await owner.call('PUT','api/settings',{model:'claude-opus-5-5'})).data.error,/Only Odessa Lab/);
+ for(const bad of [{model:'gpt'},{dailyCapUsd:-1},{postsPerSource:999},{maxAgeDays:1.5},{profile:'no'},{}])
+  assert.strictEqual((await setTech(bad)).status,400,JSON.stringify(bad));
+ assert.strictEqual((await owner.call('PUT','api/settings',{profile:'Sample profile of a software company.'})).status,200);
+ assert.strictEqual((await setTech({intervalHours:0,runsPerDay:24})).status,200);
  await owner.post('api/users',{name:'Mem',email:'mem@example.com',role:'member',password:'Temporary-7781!'});
  await sql("UPDATE users SET must_change_password=FALSE WHERE email='mem@example.com'");
  const member=client(server.base);await member.signIn('mem@example.com','Temporary-7781!');
@@ -122,11 +127,11 @@ test('a refused key stops the run and the post keeps all its tries',async()=>{
 });
 
 test('the daily limit stops Claude calls',async()=>{
- await owner.call('PUT','api/settings',{dailyCapUsd:0});
+ await setTech({dailyCapUsd:0});
  const calls=seen.claude.length,last=await run();
  assert.match(last.message,/daily limit is too low/i);
  assert.strictEqual(seen.claude.length,calls);
- await owner.call('PUT','api/settings',{dailyCapUsd:1});
+ await setTech({dailyCapUsd:1});
 });
 
 test('one post the API chokes on does not block the others, and a silent call is counted',async()=>{
@@ -161,13 +166,13 @@ test('an old entry without a deadline does not hide this year’s edition',async
 });
 
 test('Apify is limited: a number of runs a day, and none when Claude has no room',async()=>{
- await owner.call('PUT','api/settings',{dailyCapUsd:0});
+ await setTech({dailyCapUsd:0});
  const fetched=seen.apify.length;
  await run();
  assert.strictEqual(seen.apify.length,fetched);
- await owner.call('PUT','api/settings',{dailyCapUsd:1,runsPerDay:1});
+ await setTech({dailyCapUsd:1,runsPerDay:1});
  assert.match((await owner.post('api/ingest/run',{})).data.error,/limit of 1 runs/);
- await owner.call('PUT','api/settings',{runsPerDay:24});
+ await setTech({runsPerDay:24});
 });
 
 test('a run whose database connection drops stops cleanly and the app stays up',async()=>{
@@ -202,7 +207,7 @@ test('a redeploy during a run still saves what was paid for',async()=>{
 test('the schedule starts a run when one is due',async()=>{
  server.stop();process.env.INGEST_TICK_MS='100';
  server=await startServer();delete process.env.INGEST_TICK_MS;
- owner=client(server.base);await owner.signIn(OWNER.email,OWNER.password);
+ owner=client(server.base);await owner.signIn(OWNER.email,OWNER.password);setTech=await techSetter(server.base);
  posts=[];
  await owner.post('api/sources',{kind:'account',value:'sample_account'});
  let runs=[];

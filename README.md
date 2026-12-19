@@ -29,25 +29,33 @@ The pages can no longer be opened as plain files. They need the server.
 | `JWT_SECRET` | a long random value (`openssl rand -hex 32`) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | the first owner; used only while there are no users |
 
-Do not set `NODE_ENV=development` on Railway. Without it, cookies are sent over HTTPS only. `APIFY_TOKEN`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and `INGEST_API_TOKEN` are optional (see below). You need the key of each AI provider you choose in Settings. `ENCRYPTION_KEY` is not used.
+Do not set `NODE_ENV=development` on Railway. Without it, cookies are sent over HTTPS only. `ENCRYPTION_KEY` (32 characters or more) is needed to save keys on the platform page (see **Keys and settings: who changes what**). The Apify, AI, email and WhatsApp keys can come from the platform page or from server variables. `INGEST_API_TOKEN` is optional (see below).
+
+## Keys and settings: who changes what
+**Odessa Lab (platform page).**
+- **Keys and server settings**: Apify token, Anthropic key, Gemini key, Resend key and sender address, WhatsApp token and phone number ID. Typed once, saved **encrypted** with `ENCRYPTION_KEY`, never shown again (the page shows only "Set on this page", "Set on the server" or "Missing"). A key set as a server variable is the fallback; **Remove** deletes only the page value. Without `ENCRYPTION_KEY` the page cannot save keys and says so. If `ENCRYPTION_KEY` is changed later, saved values cannot be opened and the server variables are used until the keys are typed again. Keep `ENCRYPTION_KEY` in a password manager.
+- **Settings** button of each workspace: models, backups, collect schedule, runs a day, posts per source, look-back days and daily AI limit. The platform admin never sees the profile.
+- **Limits** button: the ceiling for the above, as before.
+
+**Each workspace (Settings page).** *Watched on Instagram*, *About you and your ventures* (the profile), *Costs* (read only), *Collection* (Run now) and *My alerts* (including, for owners, the fit score for alerts).
 
 ## Instagram collection
 Collection is off until you add the keys and something to watch.
 
-1. Add `APIFY_TOKEN` (from the Apify Console) and an AI key to the server variables, and restart: `ANTHROPIC_API_KEY` (Claude Console) for Claude, `GEMINI_API_KEY` ([Google AI Studio](https://aistudio.google.com)) for Gemini. Add both to use one as the backup of the other.
+1. Odessa Lab adds the keys on the platform page (**Keys and server settings**): the Apify token, and an AI key. `ANTHROPIC_API_KEY` (Claude Console) for Claude, `GEMINI_API_KEY` ([Google AI Studio](https://aistudio.google.com)) for Gemini. Add both to use one as the backup of the other. Server variables with the same names still work as a fallback.
 2. Sign in as an owner and open **Settings**. Add public accounts or hashtags, and describe yourself and your ventures. Claude judges fit from that text.
 3. Press **Run now** to try it. After that it runs by itself (once a day unless you change it).
 
 For each new post: it is stored once (same address or same words counts once), the AI reads the text and the first picture, and if it is an open opportunity it appears in the Inbox. A post that cannot be read is tried three times.
 
-**Cost.** Apify charges per post it returns, so Settings limits the runs in a day (4 to start) and shows the most posts that can mean. The AI charges per token; Settings has one daily limit for both providers (US$ 1 to start) and shows today's spend. The prices used for the limit are in `ingest/llm.js`. Check them against the providers' price pages now and whenever a price changes: if a price there is too low, the real bill can pass the limit.
+**Cost.** Apify charges per post it returns, so the plan limits the runs in a day (Odessa Lab sets it per workspace) and the **Costs** card on Settings shows the most posts that can mean. The AI charges per token; there is one daily limit for both providers and the Costs card shows today's and this month's spend, the last 14 days and the cost per model. The prices used for the limit are in `ingest/llm.js`. Check them against the providers' price pages now and whenever a price changes: if a price there is too low, the real bill can pass the limit.
 
 **Instagram's rules.** The collection reads public pages without signing in to Instagram. Instagram's terms restrict automated collection without permission, so this carries a risk you accept by turning it on. Keep the number of accounts and runs small.
 
 To use another collection service, write a module like `ingest/apify.js` with `ready()` and `fetchPosts()`.
 
 ## Application drafts
-Open an opportunity and find **Application draft**. It needs the key of the model chosen in Settings.
+Open an opportunity and find **Application draft**. It needs the key of the model that Odessa Lab chose for your workspace.
 
 1. Paste the application questions, if there are any. Without them the AI writes an application letter.
 2. Tick the files the AI may use, such as your company profile or pitch deck. PDF, text and pictures work. Save Word and PowerPoint files as PDF first. Up to 10 files and 15 MB (12 MB with Gemini).
@@ -56,17 +64,17 @@ Open an opportunity and find **Application draft**. It needs the key of the mode
 
 **What is sent:** your profile from Settings, the opportunity, its checklist and notes, your questions and instructions, and only the files you tick. They go to Anthropic (Claude) or Google (Gemini), whichever model is chosen, and to the backup's company only if the first model fails. The draft form says which.
 
-**Cost.** Drafts and post reading share one daily limit. Before a draft starts, its highest possible price is set aside, so a draft is refused when too little of the limit is left. Choose the drafting model in Settings (Claude Sonnet 5.5 to start).
+**Cost.** Drafts and post reading share one daily limit. Before a draft starts, its highest possible price is set aside, so a draft is refused when too little of the limit is left. Odessa Lab chooses the drafting model per workspace (Claude Sonnet 5.5 to start).
 
 ## Claude and Gemini
-Settings has four model choices: which model **reads posts**, which **writes drafts**, and a **backup** for each. Backups start off.
+Each workspace has four model choices, set by Odessa Lab on the platform page (**Settings** button of a workspace): which model **reads posts**, which **writes drafts**, and a **backup** for each. Backups start off.
 
 - A backup is used only when the first model has no key or no credit, hits a limit, or is not answering. It is not used when the problem is your request (for example a Word file).
 - A model that fails twice in a run is left alone for the rest of that run, so one slow day costs little.
 - The run result and the draft message say when a backup was used.
 - Calls that failed without an answer are not charged to the daily limit, except tries that timed out, which may still be billed by the provider.
 - Gemini: use a key whose Google project has **billing turned on**. For free keys Google says it may use what you send to improve its products. Your documents and profile would be part of that. Prices and model names change often; they are in `ingest/llm.js`.
-- Gemini models marked *preview* can be changed or withdrawn by Google. If one stops working, pick another in Settings, or edit the list in `ingest/llm.js`.
+- Gemini models marked *preview* can be changed or withdrawn by Google. If one stops working, pick another on the platform page, or edit the list in `ingest/llm.js`.
 
 ## Let Claude add opportunities
 Set `INGEST_API_TOKEN` (32 characters or more). With that key, and only to add to the Inbox of **one workspace** (`INGEST_API_ORG_ID`, 1 if not set):
@@ -126,7 +134,7 @@ TEST_DATABASE_URL=postgres://postgres:fursa@localhost:5432/fursa_test npm test
 ## Getting started
 The first time a person opens the dashboard, a short welcome says what their role can do. It shows once.
 
-Owners also see a **Getting started** checklist: write your profile, add the server keys, add a source, upload documents, collect once, move one opportunity into the pipeline. Nothing is ticked by hand. Each step turns done when the data exists. A profile counts only when it is at least 150 characters, is not the default text and has no `[brackets]` left. Press **Hide** to close it. A link to bring it back stays on the dashboard until every step is done.
+Owners also see a **Getting started** checklist: write your profile, add a source, upload documents, collect once, move one opportunity into the pipeline. Nothing is ticked by hand. Each step turns done when the data exists. A profile counts only when it is at least 150 characters, is not the default text and has no `[brackets]` left. Press **Hide** to close it. A link to bring it back stays on the dashboard until every step is done.
 
 The profile matters most: a short profile gives vague fit scores. Settings has a **Use a template** button that adds the lines to fill in below what you already wrote.
 
@@ -167,7 +175,7 @@ Set `PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD` before the first start 
 
 ### Email alerts
 Every 15 minutes the server looks at each workspace that may work and emails its people about three things, once each:
-- **A new opportunity in the Inbox** with a fit score at or above the workspace's limit (Settings, default 70).
+- **A new opportunity in the Inbox** with a fit score at or above the workspace's limit (Settings > My alerts, owners only, default 70).
 - **A deadline in 7 days** and **a deadline in 1 day**, for opportunities in Reviewing or Applying.
 
 One email per person per round, with a link to each item. Each person switches their own alerts off under **Settings > My alerts**. Workspaces that are read-only, locked or switched off get nothing. A workspace causes at most 100 alerts in 24 hours. Opportunities already in the Inbox when alerts were first added are not announced.
@@ -198,7 +206,7 @@ Known limits: Meta may judge "new matches" as *Marketing* (about 5 times the pri
 A new workspace's owner sees a box on the dashboard: **Tell Fursa Desk about you**. About 13 questions: who is applying, what the project does, where, registration, stage, traction, which kinds of opportunity (grants, competitions, accelerators, fellowships, awards, loans), sectors, useful size of funding, where they can apply, and what to leave out. The **server** writes the profile from the answers (no AI call, no cost), so the AI judges fit from a clear profile. The answers are kept and can be changed from **Settings > Answer questions**. **Not now** puts the box away. The profile text can still be edited by hand. Each workspace has its own answers.
 
 ### Limits and cost
-Odessa Lab sets what each workspace may use on the **Limits** button of the Workspaces page. An owner can only go lower in Settings, never higher. A new customer workspace starts with: 5 sources, 2 runs a day, 10 posts per source, US$ 0.50 of AI a day, US$ 8 of AI a month, 1 draft at a time. The first workspace has no platform limits.
+Odessa Lab sets what each workspace may use on the **Limits** button of the Workspaces page. The technical settings (models, schedule, runs, posts, look-back, daily AI limit) are also set there, per workspace, and may never be above these limits. An owner cannot change them. A new customer workspace starts with: 5 sources, 2 runs a day, 10 posts per source, US$ 0.50 of AI a day, US$ 8 of AI a month, 1 draft at a time. The first workspace has no platform limits.
 - **Day and month:** every paid AI call sets its worst price aside first. If the workspace's day or month is used up, the call is not made and the person is told which limit stopped it.
 - **Total:** `PLATFORM_DAILY_CAP_USD` (default 5) is the most all workspaces together may spend on AI in one day. The Workspaces page shows today's total against it, and each workspace's cost today and this month.
 - **Sources and drafts:** a workspace cannot add more sources than its limit, and writes only its own number of drafts at once (the whole app: 6).
@@ -225,7 +233,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 |---|---|
 | Sign-in | `POST /api/login`, `/api/logout`, `GET /api/me`, `POST /api/me/password`, `/api/session/lock`, `/api/session/activity` |
 | Odessa Lab | `GET/POST /api/platform/workspaces`, `POST .../:id/suspend`, `/reactivate`, `/trial`, `GET/PUT /api/me/alerts`, `POST /api/me/whatsapp`, `POST /api/me/whatsapp/verify`, `DELETE /api/me/whatsapp`, `GET/PUT /api/setup`, `POST /api/setup/dismiss`, `/reset-owner`, `/limits`, `GET /api/platform/usage`, `GET/POST .../:id/payments` (platform admins only) |
-| Getting started | `GET /api/onboarding` (the six steps, read from real data), `POST /api/me/guide` (`welcomeSeen`, `hidden`; each person's own) |
+| Getting started | `GET /api/onboarding` (the five steps, read from real data), `POST /api/me/guide` (`welcomeSeen`, `hidden`; each person's own) |
 | Opportunities | `GET, POST /api/opportunities`, `GET, PATCH, DELETE /api/opportunities/:id` |
 | Checklist and notes | `POST /api/opportunities/:id/checklist` or `/notes`, `PATCH, DELETE /api/checklist/:id` or `/api/notes/:id` |
 | Documents | `GET, POST /api/documents`, `GET` (download), `DELETE /api/documents/:id` |
@@ -245,7 +253,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Documents | Reusable files: upload, download, delete | Dropzone |
 | Search | Large centred top bar with suggestions (arrows, Enter), and a results page | BRELA Desk universal search |
 | Bell (every page) | Deadline reminders |
-| Settings | Watched accounts and hashtags, your profile (with a template and a list of what to include), schedule, models, daily limit, run status | |
+| Settings | Watched accounts and hashtags, your profile (with a template and a list of what to include), Costs (AI today and this month, by day, by model, posts collected), Collection (Run now), My alerts | |
 
 ## Roadmap
 1. UI fidelity
