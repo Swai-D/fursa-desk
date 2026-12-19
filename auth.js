@@ -51,6 +51,13 @@ const signedIn=wrap(async(req,res,next)=>{
 const platformOnly=(req,res,next)=>req.user.is_platform_admin&&req.user.is_platform?next():res.status(403).json({error:'Only Odessa Lab platform admins can do this'});
 const allow=perm=>(req,res,next)=>can(req.user,perm)?next():res.status(403).json({error:'Your role does not allow this'});
 
+// A signed cookie and a session row; used after a sign-in and after a new person opens a workspace.
+async function startSession(res,userId){
+ await q("DELETE FROM auth_sessions WHERE last_activity<now()-interval '1 day'");
+ const session=crypto.randomUUID();
+ await q('INSERT INTO auth_sessions(id,user_id) VALUES($1,$2)',[session,userId]);
+ res.cookie(COOKIE,jwt.sign({id:userId},SECRET,{jwtid:session,expiresIn:'7d'}),{...cookieOptions,maxAge:6048e5});
+}
 function routes(app){
  app.post('/api/login',wrap(async(req,res)=>{
   // cleaned once, so the limit counter and the lookup always mean the same account
@@ -74,10 +81,7 @@ function routes(app){
   if(state==='locked')fail(403,'This workspace is locked because its plan ended. Nothing was deleted.'+contact);
   // this attempt is given back, but earlier failures from this address still count
   byIp.n--;tries.delete('account:'+email);
-  await q("DELETE FROM auth_sessions WHERE last_activity<now()-interval '1 day'");
-  const session=crypto.randomUUID();
-  await q('INSERT INTO auth_sessions(id,user_id) VALUES($1,$2)',[session,u.id]);
-  res.cookie(COOKIE,jwt.sign({id:u.id},SECRET,{jwtid:session,expiresIn:'7d'}),{...cookieOptions,maxAge:6048e5});
+  await startSession(res,u.id);
   await audit(u,'sign_in','user',u.id);
   res.json(publicUser(u));
  }));
@@ -110,4 +114,4 @@ function sessionRoutes(app){
  // With a temporary password, nothing else works until it is replaced.
  app.use('/api',(req,res,next)=>req.user.must_change_password?res.status(403).json({error:'Set a new password first',code:'PASSWORD_CHANGE_REQUIRED'}):next());
 }
-module.exports={routes,sessionRoutes,signedIn,allow,platformOnly,currentUser};
+module.exports={routes,sessionRoutes,signedIn,allow,platformOnly,currentUser,startSession};

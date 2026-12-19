@@ -242,6 +242,15 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Sources | `GET /api/sources`; owners add, change and remove |
 | Owner only | `/api/users`, `GET /api/audit` |
 
+## Welcome page, sign-up and Help
+- **Welcome** (`welcome.html`): what Fursa Desk does, how it works, a free-trial and packages section, and a short FAQ. Someone who opens the bare address and is not signed in lands here. The example item on it starts with "Sample:". It is not a real announcement.
+- **Register** (`register.html`): anyone can open a workspace. Company or project name, name, email, password, and a tick for the terms and privacy notice. The new person becomes the **owner** of a new private workspace with a **14-day trial** (same plan limits as any customer), is signed in, and lands on the dashboard to follow the Getting started list. The time the terms were accepted is saved.
+- **Help** (`help.html`): public, searchable, with a **?** link in the top bar of the app. If you change how the app works, change the Help text in the same pull request.
+- Odessa Lab marks these workspaces **Self sign-up** on the Workspaces page. Payment, extending a trial and switching off work as before.
+- **What protects it from abuse:** a hidden field for scripts, at most 5 workspaces an hour from one connection, and at most 30 a day for the whole app. All limits count only valid forms. There is **no email check yet**: anyone can sign up with an address that is not theirs. The plan limits and the app-wide daily ceiling cap the cost.
+- Variables (all optional): `SIGNUP_ENABLED=false` closes sign-up (the page says so, the route answers 403), `SIGNUP_TRIAL_DAYS` (default 14), `SIGNUP_PER_IP_PER_HOUR` (default 5), `SIGNUP_MAX_PER_DAY` (default 30).
+- **Packages and prices** are not set yet. The welcome page says they will be shown before the first trials end. Edit the *Packages* box in `public/welcome.html` when they are decided, and the *Trial* topic in `public/help.html`.
+
 ## Pages
 | Page | What it does | Dason reference |
 |---|---|---|
@@ -254,6 +263,7 @@ All routes need a signed-in session, except `/api/login` and `/health`.
 | Search | Large centred top bar with suggestions (arrows, Enter), and a results page | BRELA Desk universal search |
 | Bell (every page) | Deadline reminders |
 | Settings | Watched accounts and hashtags, your profile (with a template and a list of what to include), Costs (AI today and this month, by day, by model, posts collected), Collection (Run now), My alerts | |
+| Welcome, Register, Help | Public pages: what the app does and the trial, opening a workspace, searchable help | |
 
 ## Roadmap
 1. UI fidelity

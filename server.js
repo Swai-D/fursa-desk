@@ -18,6 +18,7 @@ app.get('/health',wrap(async(req,res)=>{await q('SELECT 1');res.json({ok:true})}
 if(env.NODE_ENV!=='test')app.use('/api',rateLimit({windowMs:60000,max:600,standardHeaders:true,legacyHeaders:false,message:{error:'Too many requests. Wait a minute and try again.'}}));
 app.use('/api',SEC.sameOrigin,cookieParser());
 require('./routes/external')(app);   // has its own key instead of a session
+require('./routes/register')(app);   // public: opens a workspace with a free trial
 app.post('/api/login',express.json({limit:'10kb'}),(req,res,next)=>{req.body=req.body||{};next()});
 auth.routes(app);
 app.use('/api',auth.signedIn);   // everything below needs a session; bodies are only read after it
@@ -38,7 +39,7 @@ app.use('/api',(req,res)=>res.status(404).json({error:'No such API address'}));
 // HTML is never cached and its CSS/JS links carry the build id, so a deploy can never pair new pages with old files.
 const PUB=path.join(__dirname,'public'),VER=String(env.RAILWAY_GIT_COMMIT_SHA||Date.now().toString(36)).slice(0,12);
 const stamp=html=>html.replace(/((?:href|src)=")(assets\/[^"?]+\.(?:css|js))(")/g,`$1$2?v=${VER}$3`);
-const OPEN_PAGES=['login','lock','privacy','terms'];
+const OPEN_PAGES=['login','lock','privacy','terms','welcome','register','help'];
 // the draft legal pages say so until a lawyer has read them
 app.get('/legal-status',(req,res)=>res.json({reviewed:env.LEGAL_REVIEWED==='true'}));
 app.get('/version',(req,res)=>res.json({version:VER}));
@@ -47,6 +48,8 @@ app.get(/^\/(?:([\w-]+)\.html)?$/,cookieParser(),wrap(async(req,res,next)=>{
  if(!fs.existsSync(file))return next();
  if(!OPEN_PAGES.includes(name)){
   const user=await auth.currentUser(req);
+  // a visitor who opens the bare address meets the welcome page; any other page asks for a sign-in
+  if(!user&&!req.params[0])return res.redirect(302,'welcome.html');
   if(!user||user.must_change_password)return res.redirect(302,'login.html');
   // platform admins have one page; nobody else has it
   if(user.is_platform_admin&&name!=='platform')return res.redirect(302,'platform.html');
